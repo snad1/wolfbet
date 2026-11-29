@@ -491,6 +491,8 @@ All configuration can be set via environment variables (recommended for servers)
 
 **Auto-recovery** (v2.25.0): when WolfBet ends the server-side cycle with `Max nonce achieved` or `Session has ended`, the CLI **rotates the server seed** (`GET /v1/game/seed/refresh`), starts a fresh `/auto/start`, and **stays in the same CLI DB session** — one CLI session can span many WolfBet auto-cycles. Circuit breaker: three consecutive recovery failures → hard stop with a clear message.
 
+**Seed nonce budget** (v2.66.0): the lanes on one key share its server seed. They rotate it early, at `seed_rotate_at` (default 250000), between sessions and once for all of them, so `Max nonce achieved` does not land inside a loss chain. If it still does, the lane rotates the seed and carries on with the chain's next bet instead of stopping. The monitor's CFG row shows `Seed <nonce>/<threshold>`.
+
 ---
 
 ## Session box

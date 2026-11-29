@@ -1,7 +1,7 @@
-"""Phase 9b — v2.32.1: insufficient balance on dice-auto must stop, never "recover".
+"""Phase 9b, v2.32.1: insufficient balance on dice-auto must stop, never "recover".
 
 A long Martingale loss chain left too little balance for the next doubled bet.
-WolfBet answered HTTP 400 "You have insufficient balance…", the CLI labelled it
+WolfBet answered HTTP 400 "You have insufficient balance...", the CLI labelled it
 "expired", restarted a fresh auto-cycle at base bet with the session in the red,
 and the streak-reset trigger (profit ≥ 0) could never fire again. The session
 kept betting until the balance was gone.
@@ -79,6 +79,8 @@ def _reset_state():
     s.streak_reset_losses = 3
     s.basebet_pct = 0
     s.bet_delay = 0
+    s._resume_base = 0.0
+    s._resume_reset = False
 
 
 def _no_side_effects(monkeypatch):
@@ -169,11 +171,39 @@ def test_loop_stops_in_red_after_win(monkeypatch):
     _no_side_effects(monkeypatch)
     _forbid_restart(monkeypatch)
     wb.state._auto_uuid = None
-    wb.state.last_stop_reason = "max_nonce"
+    wb.state.last_stop_reason = "expired"
     wb.state.current_streak = 2
     wb.state.profit = -0.01
     wb.betting_loop()
     assert wb.state.status.startswith("STOPPED: Auto-cycle lost mid-chain")
+
+
+def test_loop_resumes_in_red_after_win_on_max_nonce(monkeypatch):
+    """A used-up seed is not a lost chain: the lane keeps its own bet, streak and profit."""
+    _reset_state()
+    _no_side_effects(monkeypatch)
+    wb.state._auto_uuid = None
+    wb.state.last_stop_reason = "max_nonce"
+    wb.state.current_streak = 2
+    wb.state.profit = -0.01
+    recovered = []
+
+    def _recover():
+        recovered.append(1)
+        wb.state._auto_uuid = "fresh"
+        return True
+
+    def _bet(_amt):
+        wb.state.running = False
+        return None
+
+    monkeypatch.setattr(wb, "_recover_expired_session", _recover)
+    monkeypatch.setattr(wb, "api_place_bet", _bet)
+    wb.betting_loop()
+    assert recovered == [1]
+    assert not wb.state.status.startswith("STOPPED")
+    assert wb.state.profit == -0.01 and wb.state.current_streak == 2
+    assert wb.state._resume_base == 0.0
 
 
 def test_loop_still_recovers_when_safe(monkeypatch):

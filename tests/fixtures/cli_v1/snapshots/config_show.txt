@@ -49,6 +49,7 @@
 │ pipeline_depth          │ 1                                       │ Pipelined betting depth (1 = serial, Flat-only)                                        │
 │ proxy                   │ http://10.0.0.1:8080                    │ HTTP/HTTPS/SOCKS5 proxy URL (credentials masked)                                       │
 │ purge_days              │ 3                                       │ Bet-row retention window in days (1-30)                                                │
+│ seed_rotate_at          │ 250000                                  │ Rotate the key's server seed at this nonce (0 = off)                                   │
 │ db_write_mode           │ async                                   │ Bet DB writer: async (default, batched) or sync (legacy, per-bet fsync)                │
 │ key_ref                 │ default                                 │ Vault key the lane bets with (default: the main key)                                   │
 │ proxy_ref               │ off                                     │ Vault proxy the lane bets through, for a proxy with a password                         │

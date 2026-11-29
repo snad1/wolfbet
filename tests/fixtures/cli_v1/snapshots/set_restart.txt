@@ -47,6 +47,7 @@ Daemon reloaded live config.
   "streak_reset_delay": 600.0,
   "events_enabled": true,
   "events_url": "redis://dash:redispass@127.0.0.1:6379/0",
+  "seed_rotate_at": 250000,
   "hard_cap": false,
   "restart_after_loss": false,
   "balance_goal": null,

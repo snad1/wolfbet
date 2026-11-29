@@ -67,6 +67,7 @@ from core.session_rules import (
     next_phase, loss_room, floor_room, config_errors,
     parse_amount, parse_flag, parse_multiple, parse_strategy_key, PHASE_STRATEGY_KEYS,
 )
+from core import seed_budget
 # The lane registry, session-end requests and vault reads live in casino-shared, once for
 # every bot; an older install lacks them, so say how to fix it instead of a traceback.
 try:
@@ -335,6 +336,8 @@ def _reset_session_for_recurring(delay: Optional[float] = None, reason: str = ""
         state.total_bets     = 0
         state.wins           = 0
         state.losses         = 0
+        state._resume_base   = 0.0
+        state._resume_reset  = False
         # v2.35.0: lane equity carries the lane's result across its sessions.
         state.lane_run_profit += state.profit
         # v2.37.0: the run total keeps the finished session's result.
@@ -426,6 +429,7 @@ _TWEAK_PARAMS = {
     "profit_increment", "profit_threshold", "profit_increment_scope",
     "recurring", "recurring_delay",
     "streak_reset_losses", "streak_reset_delay",
+    "seed_rotate_at",
     "base_bet", "multiplier", "loss_mult", "win_mult",
     "game", "strategy_key",
     "currency", "rule", "delay_martin_threshold", "custom_rules_text",
@@ -618,6 +622,21 @@ def _apply_mutation(changes: dict) -> list:
                 raise ValueError(f"streak_reset_delay must be a number 0-86400, got {v!r}")
         msgs.append(f"Streak reset delay: {state.streak_reset_delay:.0f}s"
                     if state.streak_reset_delay > 0 else "Streak reset delay: off")
+
+    if "seed_rotate_at" in changes:
+        v = changes["seed_rotate_at"]
+        if _is_off(v):
+            state.seed_rotate_at = 0
+        else:
+            try:
+                n = _finite_num("Seed rotate at", v, int)
+            except (TypeError, ValueError):
+                raise ValueError(f"seed_rotate_at must be an integer >= 0, got {v!r}")
+            if n < 0:
+                raise ValueError(f"seed_rotate_at must be an integer >= 0, got {v!r}")
+            state.seed_rotate_at = n
+        msgs.append(f"Seed rotate at: {state.seed_rotate_at:,} bets"
+                    if state.seed_rotate_at else "Seed rotate at: off")
 
     # Proxy: validated + applied to the shared HTTP session.
     if "proxy" in changes:
@@ -1018,7 +1037,7 @@ _BASE_STATE_PATH, _BASE_PID_PATH = STATE_PATH, PID_PATH  # v2.35.0: lane 1 paths
 RUN_PATH     = os.environ.get("WOLFBET_RUN_PATH",     os.path.expanduser("~/.wolfbet_run.json"))
 PRESET_PATH  = os.environ.get("WOLFBET_PRESET_PATH",  os.path.expanduser("~/.wolfbet_presets.json"))
 LOG_DIR      = os.environ.get("WOLFBET_LOG_DIR",      os.path.expanduser("~/.wolfbet_logs"))
-VERSION      = "2.65.1"
+VERSION      = "2.66.0"
 APP_ENV      = os.environ.get("APP_ENV", "production")
 
 # ── Daily rotating logger ──
@@ -1094,6 +1113,7 @@ _SETTINGS = {
     "recurring_delay": ("live", True),
     "restart_after_loss": ("lane", True),
     "rule": ("lane", True),
+    "seed_rotate_at": ("lane", True),
     "stop_on_balance": ("live", True),
     "strategy_key": ("lane", True),
     "streak_delay_bets": ("live", True),
@@ -1251,6 +1271,7 @@ _CONFIG_KEYS = [
     "milestone_bets", "milestone_wins", "milestone_losses", "milestone_profit",
     "streak_reset_losses", "streak_reset_delay",
     "events_enabled", "events_url",
+    "seed_rotate_at",
     *_SESSION_RULE_KEYS,
 ]
 
@@ -1919,6 +1940,16 @@ class BotState:
         self._auto_restart_pending: bool = False
         self._auto_start_last_time: float = 0.0
         self._auto_start_remaining: Optional[int] = None
+        # Server-seed nonce budget shared with the other lanes on this key.
+        self.seed_rotate_at: int = seed_budget.DEFAULT_ROTATE_AT
+        self._seed_gate: Optional["seed_budget.SessionGate"] = None
+        self._seed_epoch: int = 0
+        self._seed_nonce = None          # latest nonce WolfBet reported, raw
+        self._seed_bets_base: int = 0    # session bets placed before a mid-session rotation
+        self._resume_base: float = 0.0   # server base for a chain resumed on a new seed
+        self._resume_reset: bool = False # the resumed chain won: next start goes back to base_bet
+        self._seed_deferred_since = None
+        self.seed_view: dict = {}
 
         # ── Phase 3 observability metrics ──
         self._last_api_ms   : float = 0.0
@@ -2126,11 +2157,7 @@ def soft_pace_delay(remaining: int, limit: int) -> float:
 
 def _autostart_lock_path() -> str:
     """The lock file the lanes on this lane's key share; the main key keeps the original path."""
-    key_ref = getattr(state, "key_ref", VAULT_KEY_ID) or VAULT_KEY_ID
-    if key_ref == VAULT_KEY_ID:
-        return AUTOSTART_LOCK_PATH
-    root, ext = os.path.splitext(AUTOSTART_LOCK_PATH)
-    return f"{root}.{key_ref}{ext}"
+    return seed_budget.key_path(AUTOSTART_LOCK_PATH, getattr(state, "key_ref", None), VAULT_KEY_ID)
 
 
 def _autostart_global_pace() -> None:
@@ -2219,7 +2246,7 @@ def _build_bet_payload(amount: float) -> dict:
 def _build_auto_config() -> list:
     """Adapter: state.* → shared build_auto_config()."""
     return build_auto_config(
-        _active_strategy_key(), state.loss_mult, state.win_mult, _active_base_bet(),
+        _active_strategy_key(), state.loss_mult, state.win_mult, _server_base_bet(),
         state.game, state.custom_rules,
         _auto_stop_conditions(),
         state.delay_martin_threshold, logger,
@@ -2229,7 +2256,7 @@ def _build_auto_config() -> list:
 def _build_auto_start_payload() -> dict:
     """Adapter: state.* → shared build_auto_start_payload()."""
     return build_auto_start_payload(
-        state.game, state.currency, _active_base_bet(), state.multiplier,
+        state.game, state.currency, _server_base_bet(), state.multiplier,
         state.rule, state.bet_value, _build_auto_config(),
     )
 
@@ -2256,6 +2283,132 @@ def _rotate_server_seed() -> bool:
     except Exception as e:
         logger.warning("seed/refresh exception: %s: %r", type(e).__name__, e)
     return False
+
+
+def _seed_paths() -> tuple:
+    """(ledger, gate) files shared by the lanes on this lane's key."""
+    base = os.environ.get("WOLFBET_SEED_LEDGER") or os.path.expanduser("~/.wolfbet_seed.json")
+    ledger = seed_budget.key_path(base, getattr(state, "key_ref", None), VAULT_KEY_ID)
+    return ledger, os.path.splitext(ledger)[0] + ".lock"
+
+
+def _seed_nonce_int() -> Optional[int]:
+    try:
+        return None if state._seed_nonce is None else int(state._seed_nonce)
+    except (TypeError, ValueError):
+        return None
+
+
+def _seed_publish(data: dict) -> None:
+    """Copy the key's ledger into the live state the monitor reads."""
+    lane = (data.get("lanes") or {}).get(str(state.lane)) or {}
+    state.seed_view = {
+        "nonce": data.get("nonce"),
+        "rotate_at": seed_budget.key_threshold(data, time.time()),
+        "epoch": int(data.get("epoch") or 0),
+        "lane_bets": int(lane.get("bets") or 0),
+        "exact": _seed_nonce_int() is not None,
+    }
+
+
+def _seed_rotate_locked(data: dict, why: str, force: bool = False) -> dict:
+    """Rotate the seed while the caller holds the ledger lock; returns the new ledger."""
+    now = time.time()
+    if not force and not seed_budget.may_attempt(data, now):
+        return data
+    if not _rotate_server_seed():
+        return seed_budget.mark_attempt(data, now)
+    nonce = data.get("nonce")
+    rotated = seed_budget.mark_rotated(data, now)
+    logger.warning("SEED ROTATED key=%s nonce=%s epoch=%d (%s)", state.key_ref,
+                   "unknown" if nonce is None else f"{int(nonce):,}", rotated["epoch"], why)
+    return rotated
+
+
+def _seed_session_enter() -> None:
+    """Join the key's session gate before a session's first /auto/start.
+
+    When the key is due for an early rotation, the lane waits until no other lane
+    on the key is mid-session, then one lane rotates. The wait ends ROTATION_WAIT_S
+    after the request was raised; the next session end tries again. A file or lock
+    error leaves the lane betting as before, without coordination.
+    """
+    if not seed_budget.available() or state._seed_gate is not None:
+        return
+    ledger, gate_path = _seed_paths()
+    gate = seed_budget.SessionGate(gate_path)
+    try:
+        while state.running:
+            data = seed_budget.read_ledger(ledger)
+            now = time.time()
+            if not seed_budget.rotation_pending(data) or not seed_budget.may_attempt(data, now):
+                break
+            with gate.exclusive() as alone:
+                if alone:
+                    seed_budget.update_ledger(ledger, lambda d: _seed_rotate_locked(d, "early")
+                                              if seed_budget.rotation_pending(d) else d)
+                    break
+            if seed_budget.rotation_overdue(data, now):
+                if state._seed_deferred_since != data.get("pending_since"):
+                    state._seed_deferred_since = data.get("pending_since")
+                    logger.warning("SEED ROTATION deferred key=%s: a lane is still mid-session",
+                                   state.key_ref)
+                break
+            state.status = "Seed rotation: waiting for the other lanes on this key..."
+            time.sleep(0.25)
+        gate.enter()
+        data = seed_budget.read_ledger(ledger)
+    except OSError as e:
+        logger.warning("Seed budget unavailable (%s): betting without it", e)
+        gate.leave()
+        return
+    state._seed_gate = gate
+    state._seed_epoch = int(data.get("epoch") or 0)
+    state._seed_nonce = None
+    state._seed_bets_base = 0
+    _seed_publish(data)
+
+
+def _seed_session_leave() -> None:
+    """Leave the key's session gate and add this session's bets to the key's ledger."""
+    gate, state._seed_gate = state._seed_gate, None
+    if gate is None:
+        return
+    gate.leave()
+    bets = max(0, state.total_bets - state._seed_bets_base)
+    ledger, _ = _seed_paths()
+    try:
+        data = seed_budget.update_ledger(ledger, lambda d: seed_budget.record_session(
+            d, state.lane, state._seed_epoch, bets, _seed_nonce_int(), state.seed_rotate_at,
+            time.time()))
+    except OSError as e:
+        logger.warning("Seed budget not updated (%s)", e)
+        return
+    _seed_publish(data)
+
+
+def _rotate_seed_once(reason: str) -> None:
+    """Rotate the key's seed after WolfBet refused a bet, once for all the lanes that hit it."""
+    if not seed_budget.available():
+        _rotate_server_seed()
+        return
+    ledger, _ = _seed_paths()
+
+    def change(d: dict) -> dict:
+        if int(d.get("epoch") or 0) != state._seed_epoch:
+            return d
+        return _seed_rotate_locked(d, reason, force=True)
+
+    try:
+        data = seed_budget.update_ledger(ledger, change)
+    except OSError as e:
+        logger.warning("Seed budget unavailable (%s): rotating without it", e)
+        _rotate_server_seed()
+        return
+    state._seed_epoch = int(data.get("epoch") or 0)
+    state._seed_nonce = None
+    state._seed_bets_base = state.total_bets
+    _seed_publish(data)
 
 
 def api_auto_start() -> bool:
@@ -2431,7 +2584,7 @@ def _recover_expired_session() -> bool:
     logger.warning("Auto-bet recovery: %s: rotating seed + restarting", reason)
     with state.lock:
         state.status = f"Recovering from {reason}: rotating server seed..."
-    _rotate_server_seed()
+    _rotate_seed_once(reason)
     api_auto_stop()
     settle = max(2.0, state.rate_backoff)
     time.sleep(settle)
@@ -2597,6 +2750,11 @@ def _active_base_bet() -> float:
         if state.hybrid_phase == PHASE_PRESS:
             return state.base_bet * state.hybrid_press_bet
     return state.base_bet
+
+
+def _server_base_bet() -> float:
+    """First bet of a new server cycle: the chain's next bet when it resumes on a new seed."""
+    return state._resume_base or _active_base_bet()
 
 
 def _strategy_label() -> str:
@@ -3042,6 +3200,7 @@ def betting_loop():
                 # Best-effort: stop the old auto UUID before spinning up a new session.
                 if is_auto_game(state.game):
                     api_auto_stop()
+                _seed_session_leave()
                 _db_save_session()
                 if _session_boundary(final=False):
                     state.running = False
@@ -3054,6 +3213,7 @@ def betting_loop():
             state.status  = f"STOPPED: {reason}"
             if is_auto_game(state.game):
                 api_auto_stop()
+            _seed_session_leave()
             _db_save_session()
             _session_boundary(final=True)
             break
@@ -3074,7 +3234,13 @@ def betting_loop():
             # v2.32.1: a new server cycle restarts the progression at base_bet.
             # Mid loss chain / in the red that abandons the loss with no way out.
             # With phases on the phase owns recovery and the loss cap bounds it.
-            midchain = "" if _hybrid_on() else _midchain_loss_reason()
+            midchain = "" if _hybrid_on() or state._resume_reset else _midchain_loss_reason()
+            if midchain and state.last_stop_reason == "max_nonce" and not state._insufficient_balance:
+                if abs(state.current_bet - _active_base_bet()) > HALF_SAT:
+                    state._resume_base = state.current_bet
+                logger.warning("AUTO-CYCLE resumes on a new seed: %s, next bet %.8f",
+                               midchain, state.current_bet)
+                midchain = ""
             if state._insufficient_balance or midchain:
                 reason = "Insufficient balance" if state._insufficient_balance else midchain
                 logger.warning("AUTO-CYCLE not restarted: %s", reason)
@@ -3082,6 +3248,7 @@ def betting_loop():
                 state.status = f"STOPPED: {reason}"
                 _db_save_session()
                 break
+            _seed_session_enter()
             needs_recovery = state.last_stop_reason in ("max_nonce", "expired")
             state.status = (
                 f"Recovering from {state.last_stop_reason}: rotating seed..."
@@ -3112,6 +3279,7 @@ def betting_loop():
             with state.lock:
                 state.consecutive_errors = 0
                 state.backoff_delay = 1.0
+                state._resume_reset = False
                 if _hybrid_on():
                     # A fresh server cycle sizes its first bet from the phase's base.
                     state.current_bet = _active_base_bet()
@@ -3154,12 +3322,15 @@ def betting_loop():
 
         # Use API's profit directly: it's positive on win, negative on loss
         raw_profit = float(bet_data.get("profit", 0))
+        seed_nonce = bet_data.get("nonce")
 
         with state.lock:
             # reset backoff + recovery counter on any successful bet
             state.consecutive_errors = 0
             state.backoff_delay      = 1.0
             state.consecutive_recovery_fails = 0
+            if seed_nonce is not None:
+                state._seed_nonce = seed_nonce
 
             state.total_bets     += 1
             state.wagered        += amount_used
@@ -3170,6 +3341,11 @@ def betting_loop():
                 state.wins += 1
                 if raw_profit > state.highest_win:
                     state.highest_win = raw_profit
+                if state._resume_base:
+                    # The server would reset to the resumed chain's first bet: start over at base_bet.
+                    state._resume_base = 0.0
+                    state._resume_reset = True
+                    state._auto_uuid = None
                 state.last_broken_loss_streak = max(-state.current_streak, 0)
                 state.current_streak = max(state.current_streak, 0) + 1
                 state.max_win_streak = max(state.max_win_streak, state.current_streak)
@@ -4770,6 +4946,7 @@ def _state_snapshot() -> dict:
         "lane_name": state.lane_name,
         "key_ref": state.key_ref,
         "pending_restart": state.pending_restart,
+        "seed": state.seed_view,
         "code_version": VERSION,
         # v2.37.0: run-wide profit increment
         "profit_increment_scope": state.profit_increment_scope,
@@ -6503,6 +6680,14 @@ def _build_config_progress_row(d: dict) -> str:
         sr_delay = int(d.get("streak_reset_delay_sec", 0) or 0)
         segments.append(f"{_a('dim','SR')} {_a('cyan', f'{n}L→{sr_delay}s')}")
 
+    seed = d.get("seed") or {}
+    if seed.get("rotate_at"):
+        nonce, cap = seed.get("nonce"), int(seed["rotate_at"])
+        used = "?" if nonce is None else f"{int(nonce):,}"
+        color = "yellow" if nonce is not None and int(nonce) >= cap * 0.9 else "dim"
+        how = "" if seed.get("exact") else " counted"
+        segments.append(f"{_a('dim','Seed')} {_a(color, f'{used}/{cap:,}{how}')}")
+
     if not segments:
         return f" {_a('dim','CFG')}  {_a('dim','─')}  {_a('dim','no goals set')}"
     return " " + _a("dim", "CFG") + "  " + "  ".join(segments)
@@ -7332,6 +7517,7 @@ _CONFIG_SHOW_FIELDS = [
     ("pipeline_depth",        "Pipelined betting depth (1 = serial, Flat-only)"),
     ("proxy",                 "HTTP/HTTPS/SOCKS5 proxy URL (credentials masked)"),
     ("purge_days",            "Bet-row retention window in days (1-30)"),
+    ("seed_rotate_at",        "Rotate the key's server seed at this nonce (0 = off)"),
     ("db_write_mode",         "Bet DB writer: async (default, batched) or sync (legacy, per-bet fsync)"),
     ("key_ref",               "Vault key the lane bets with (default: the main key)"),
     ("proxy_ref",             "Vault proxy the lane bets through, for a proxy with a password"),
@@ -7533,6 +7719,7 @@ _CONFIG_VALUE_RULES = {
                                 "off_allowed": True},
     "purge_days":              {"type": "integer", "min": 1, "max": 30, "clamps": True,
                                 "off_allowed": True},
+    "seed_rotate_at":          {"type": "integer", "min": 0, "off_allowed": True},
     "db_write_mode":           {"type": "string", "choices": ("async", "sync")},
     "events_enabled":          {"type": "boolean"},
     "events_url":              {"type": "string", "format": "url", "schemes": _EVENTS_URL_SCHEMES,
@@ -9906,6 +10093,7 @@ def main():
             pass
         state.running = False
         _stop_bet_writer(timeout=5.0)   # v2.27.0: drain async writer
+        _seed_session_leave()
         _db_save_session()
         _save_state_file()
         _emit_session_end()

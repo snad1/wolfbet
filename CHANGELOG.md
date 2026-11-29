@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.66.0 - the lanes on one key rotate the server seed before WolfBet runs out of nonces (2026-11-29)
+
+- WolfBet keeps one server seed per account, and every lane on that key draws its bet nonces from it. When the seed ran out mid loss chain, the lane stopped with `Auto-cycle lost mid-chain`. On 2026-11-29 lane 13 stopped that way seven losses into a chain.
+- New setting `seed_rotate_at` (default 250000, a lane may set its own, `0` = this lane never asks). The lanes on a key keep a small ledger, `~/.wolfbet_seed.json`, or `~/.wolfbet_seed.<key>.json` for any key other than the main one. At each session end a lane adds its bets, or the exact nonce when WolfBet reports one. Once the key reaches the smallest `seed_rotate_at` of its live lanes, the next lane to start a session waits until no lane on the key is mid-session. It then rotates the seed once for all of them and logs `SEED ROTATED key=... nonce=... epoch=...`. The wait uses a file lock that each lane holds during its session (`~/.wolfbet_seed.lock`, per key the same way), taken and released once per session and never per bet. If a lane is still mid-session 60 s after the rotation was asked for, the others carry on, log `SEED ROTATION deferred`, and the next session end tries again. A key's first session after the update rotates once so the count starts from zero.
+- When WolfBet still answers `Max nonce achieved` mid-chain, the lane no longer stops. The seed rotates once for every lane that hit it, and the next auto cycle starts with the chain's next bet as its first bet. The lane keeps its streak and profit. On the win that closes the chain, the next cycle starts back at `base_bet`. `Session has ended` mid-chain still stops as before, and so does insufficient balance.
+- The monitor's CFG row shows `Seed <nonce>/<threshold>`. It adds `counted` when WolfBet sends no nonce and the bot counts bets instead.
+
+**Tests**: `tests/test_phase18_seed_budget.py` covers:
+- the ledger: counting, the exact nonce, the smallest threshold, stale lanes, first run, an older seed, retry spacing
+- the session gate: exclusive only when no lane is mid-session, deferral after 60 s
+- two or more lanes hitting max nonce rotate once
+- lane 13's chain resumes at its next bet and goes back to base after the win
+- `expired` mid-chain still stops
+
+`tests/test_phase9b_insufficient_400.py` now expects max nonce in the red to resume, while `Session has ended` in the red still stops. The config output snapshots gain the new key. Version pins updated.
+
+`VERSION` `2.65.1` -> `2.66.0`.
+
 ## v2.65.1 - a lane never sits idle after a locked database (2026-11-27)
 
 - A new session waits for the database when another lane holds it locked: it retries with a short backoff (0.5 s up to 5 s, about 2 min in all) and shows `Waiting for the database (another lane is writing)...`. Before, the error ended the betting thread silently; the lane kept saving and showed `Recurring pause` for hours with no bets.

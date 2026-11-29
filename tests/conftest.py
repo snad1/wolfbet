@@ -23,3 +23,9 @@ def isolated_vault(tmp_path, monkeypatch):
     """Every test gets its own key vault under its temp dir, never the real home."""
     monkeypatch.setenv("CASINO_VAULT_DIR", str(tmp_path / "vault"))
     monkeypatch.setenv("CASINO_VAULT_KEY_FILE", str(tmp_path / "agent" / "vault.key"))
+
+
+@pytest.fixture(autouse=True)
+def isolated_seed_ledger(tmp_path_factory, monkeypatch):
+    """Every test gets its own seed ledger and session gate, never the ones live lanes share."""
+    monkeypatch.setenv("WOLFBET_SEED_LEDGER", str(tmp_path_factory.mktemp("seed") / "ledger.json"))
