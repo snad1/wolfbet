@@ -321,7 +321,7 @@ def test_usage_lists_verbs_and_exit_codes(host):
     for verb in ("wolfctl pause [K|all]", "wolfctl resume [K|all]", "wolfctl reload [K|all]"):
         assert verb in out
     assert "3 needs confirmation and there is no terminal" in out
-    assert "wolfctl v3.28" in _wolfctl(host, "version").stdout
+    assert "wolfctl v3.29" in _wolfctl(host, "version").stdout
 
 
 def test_wolfctl_syntax_valid():
@@ -391,22 +391,16 @@ def test_start_lane_one_checks_the_main_service_came_up(host):
     _write(os.path.join(host["home"], "active.txt"), "wolfbet\n")
     r = _wolfctl(host, "start", "1")
     assert r.returncode == 0 and "Lane 1 started." in r.stdout
-    calls = _systemctl_calls(host)
-    assert calls[0] == "--user start wolfbet"
-    assert "--user enable --now wolfbet-lane@2" in calls
-    assert "--user enable --now wolfbet-lane@3" in calls
-    assert not any(c.startswith(("--user stop", "--user restart", "--user disable")) for c in calls)
+    assert _systemctl_calls(host) == ["--user start wolfbet"]
 
 
-def test_restarting_lane_one_also_brings_up_lanes_that_are_not_running(host):
+def test_restarting_lane_one_brings_up_no_other_lane(host):
     _saved_config(host)
     _write(os.path.join(host["home"], "lanes.txt"), "1 5\n")
     _write(os.path.join(host["home"], "active.txt"), "wolfbet\n")
     r = _wolfctl(host, "restart", "1")
     assert r.returncode == 0, r.stderr
-    calls = _systemctl_calls(host)
-    assert calls[0] == "--user restart wolfbet"
-    assert "--user enable --now wolfbet-lane@5" in calls
+    assert _systemctl_calls(host) == ["--user restart wolfbet"]
 
 
 def test_stopping_lane_one_touches_no_other_lane(host):
@@ -453,7 +447,8 @@ def test_restart_one_lane_touches_only_that_lane(host):
     r = _wolfctl(host, "restart", "2")
     assert r.returncode == 0, r.stderr
     assert "Lane 2 restarted. Other lanes keep betting." in r.stdout
-    assert _systemctl_calls(host) == ["--user restart wolfbet-lane@2"]
+    assert _systemctl_calls(host) == ["--user enable wolfbet-lane@2",
+                                      "--user restart wolfbet-lane@2"]
 
 
 def test_a_lane_that_does_not_come_back_fails_the_restart(host):

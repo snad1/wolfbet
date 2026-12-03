@@ -79,12 +79,13 @@ try:
         lane_overrides as _shared_lane_overrides, request_drain, take_drain,
         next_lane_id as _next_lane_id, registry_block as _lanes_block,
         set_enabled_count as _set_enabled_count, split_registry_pairs as _split_lane_pairs,
-        account_lanes, lane_account,
+        account_lanes, lane_account, autostart_lane_ids as _autostart_lane_ids,
+        set_lane_stopped as _set_lane_stopped,
     )
     from shared.core.vault import check_secret, vault_info, vault_secret
     from shared.core.database import purge_live_bets
 except ImportError:
-    print("casino-shared 0.14.0 or newer is needed: run wolfctl update", file=sys.stderr)
+    print("casino-shared 0.15.0 or newer is needed: run wolfctl update", file=sys.stderr)
     sys.exit(1)
 
 # ══════════════════════════════════════════════════════════
@@ -1031,13 +1032,14 @@ CONFIG_PATH  = os.environ.get("WOLFBET_CONFIG_PATH",  os.path.expanduser("~/.wol
 STATE_PATH   = os.environ.get("WOLFBET_STATE_PATH",   os.path.expanduser("~/.wolfbet_autobot_live.json"))
 PID_PATH     = os.environ.get("WOLFBET_PID_PATH",     os.path.expanduser("~/.wolfbet_autobot.pid"))
 DRAIN_PATH   = os.environ.get("WOLFBET_DRAIN_PATH",   os.path.expanduser("~/.wolfbet_autobot.drain"))
+PAUSE_PATH   = os.environ.get("WOLFBET_PAUSE_PATH",   os.path.expanduser("~/.wolfbet_autobot.paused"))
 WOLFCTL      = os.environ.get("WOLFBET_WOLFCTL",      os.path.expanduser("~/.local/bin/wolfctl"))
 _BASE_STATE_PATH, _BASE_PID_PATH = STATE_PATH, PID_PATH  # v2.35.0: lane 1 paths
 # v2.37.0: run-wide profit increment tracking (one file per lane)
 RUN_PATH     = os.environ.get("WOLFBET_RUN_PATH",     os.path.expanduser("~/.wolfbet_run.json"))
 PRESET_PATH  = os.environ.get("WOLFBET_PRESET_PATH",  os.path.expanduser("~/.wolfbet_presets.json"))
 LOG_DIR      = os.environ.get("WOLFBET_LOG_DIR",      os.path.expanduser("~/.wolfbet_logs"))
-VERSION      = "2.66.0"
+VERSION      = "2.67.0"
 APP_ENV      = os.environ.get("APP_ENV", "production")
 
 # ── Daily rotating logger ──
@@ -8051,6 +8053,26 @@ def cmd_lane_remove(lane: int) -> None:
     _signal_share_change(before, raw)
 
 
+def cmd_lane_stopped(lane: int, stopped: bool) -> None:
+    """Remember that the owner stopped lane `lane`, or forget it once the lane is started again.
+
+    Only wolfctl's own start, stop and restart of that lane call this; the lane's process is
+    not touched.
+    """
+    try:
+        raw = _lane_config_or_fail()
+        reg = _lane_registry(raw)
+        if lane not in reg:
+            raise _CliError("no_lane", f"No lane {lane}.", style="red", exit_code=2)
+    except _CliError as e:
+        _cli_fail(e, False)
+        return
+    if bool(reg[lane].get("stopped")) == stopped:
+        return
+    _set_lane_stopped(reg, lane, stopped)
+    _save_lane_registry(raw, reg, _next_lane_id(raw, reg))
+
+
 DRAIN_ACTIONS = ("restart", "remove", "cancel")
 
 
@@ -8071,6 +8093,29 @@ def cmd_lane_drain(lane: int, action: str) -> None:
         return
     done = "restarts" if action == "restart" else "is removed"
     console.print(f"Lane {lane} {done} when its session ends. It keeps betting until then.")
+
+
+def _remember_pause(paused: bool) -> None:
+    """Keep a remote pause across restarts: the lane's marker is read once when it starts.
+
+    Runs on the pause and resume signals only, never per bet.
+    """
+    path = _lane_path(PAUSE_PATH, getattr(state, "lane", 1))
+    try:
+        if paused:
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError as e:
+        logger.warning("Lane %d: pause marker not saved: %s", getattr(state, "lane", 1), e)
+
+
+def _restore_pause() -> None:
+    """A lane paused when it stopped starts paused, until it is resumed."""
+    if os.path.exists(_lane_path(PAUSE_PATH, getattr(state, "lane", 1))):
+        state.paused = True
+        state.status = "PAUSED (remote)"
+        logger.warning("Lane %d: starts paused, as it was when it stopped", state.lane)
 
 
 def _session_boundary(final: bool) -> bool:
@@ -8345,19 +8390,20 @@ def _config_set_write(pairs: list, dry_run: bool = False, as_json: bool = False)
             "([cyan]wolfctl restart[/])."
         )
 
+    if not hasattr(signal, "SIGHUP"):
+        console.print("[dim]SIGHUP not supported on this platform; "
+                      "restart the daemon to apply.[/]")
+        return
+    # Lane 1 being down must not keep lanes 2+ on the old config.
     try:
         if not os.path.exists(PID_PATH):
             console.print("[dim]Daemon not running; changes apply on next "
                           "[cyan]wolfctl start[/].[/]")
-            return
-        with open(PID_PATH) as f:
-            daemon_pid = int(f.read().strip())
-        if not hasattr(signal, "SIGHUP"):
-            console.print("[dim]SIGHUP not supported on this platform; "
-                          "restart the daemon to apply.[/]")
-            return
-        os.kill(daemon_pid, signal.SIGHUP)
-        console.print("[dim]Daemon reloaded live config.[/]")
+        else:
+            with open(PID_PATH) as f:
+                daemon_pid = int(f.read().strip())
+            os.kill(daemon_pid, signal.SIGHUP)
+            console.print("[dim]Daemon reloaded live config.[/]")
     except (OSError, ValueError):
         console.print("[dim]Daemon PID stale; changes apply on next "
                       "[cyan]wolfctl start[/].[/]")
@@ -9715,9 +9761,13 @@ def main():
                        help="Non-interactive config mutation. Aliases match the T-hotkey grammar "
                             "(delay=0.35, maxprofit=0.005, pipeline=3, ...). api_key is refused: "
                             "use the WOLFBET_API_KEY env var.")
-    group.add_argument("--lane-ids", nargs="?", const="enabled", choices=("enabled", "all"),
-                       help="Print the enabled lane ids (or every registry id with 'all'), "
-                            "space-separated")
+    group.add_argument("--lane-ids", nargs="?", const="enabled",
+                       choices=("enabled", "autostart", "all"),
+                       help="Print the enabled lane ids, space-separated ('autostart': enabled "
+                            "and not stopped by hand; 'all': every registry id)")
+    group.add_argument("--lane-stopped", nargs=2, metavar=("K", "on|off"),
+                       help="Mark lane K stopped by hand (on), so a bot start or restart leaves "
+                            "it down, or clear the mark (off)")
     group.add_argument("--lane-add", metavar="NAME",
                        help="Add one lane named NAME (copies --lane-from K's overrides)")
     group.add_argument("--lane-remove", type=int, metavar="K",
@@ -9877,9 +9927,19 @@ def main():
         _print_json(_config_schema_data())
         return
     if args.lane_ids:
-        reg = _lane_registry(_read_config_raw())
-        ids = [k for k in sorted(reg) if args.lane_ids == "all" or reg[k]["enabled"]]
+        raw = _read_config_raw()
+        reg = _lane_registry(raw)
+        if args.lane_ids == "autostart":
+            ids = _autostart_lane_ids(raw)
+        else:
+            ids = [k for k in sorted(reg) if args.lane_ids == "all" or reg[k]["enabled"]]
         sys.stdout.write(" ".join(map(str, ids)) + "\n")
+        return
+    if args.lane_stopped is not None:
+        lane, flag = args.lane_stopped
+        if not lane.isdigit() or flag not in ("on", "off"):
+            parser.error("--lane-stopped takes a lane number and on or off")
+        cmd_lane_stopped(int(lane), flag == "on")
         return
     if args.lane_add is not None:
         cmd_lane_add(args.lane_add, args.lane_from)
@@ -9983,6 +10043,8 @@ def main():
     state.run_started_at = state.session_start
     state.initial_multiplier = state.multiplier
     state.running       = True
+    if args.daemon:
+        _restore_pause()
 
     # write PID file
     with open(PID_PATH, "w") as f:
@@ -10032,9 +10094,11 @@ def main():
     def _sig_pause(sig, frame):
         state.paused = True
         state.status = "PAUSED (remote)"
+        _remember_pause(True)
     def _sig_resume(sig, frame):
         state.paused = False
         state.status = "Resumed (remote)"
+        _remember_pause(False)
     if hasattr(signal, "SIGUSR1"):
         signal.signal(signal.SIGUSR1, _sig_pause)
     if hasattr(signal, "SIGUSR2"):
