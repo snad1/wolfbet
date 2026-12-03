@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.67.0 / wolfctl v3.29 - one lane's stop, start, pause or resume never changes another lane (2026-12-03)
+
+- `wolfctl stop K` (lanes 2+) now marks the lane stopped in the config registry and disables its unit. A later `wolfctl start`, `wolfctl restart`, `wolfctl update --critical`, `run-reset` or a reboot leaves it down. `wolfctl start K` and `wolfctl restart K` clear the mark and enable the unit again.
+- `wolfctl start 1` and `wolfctl restart 1` touch lane 1 only. This reverses v3.28. A lane added while the bot was stopped starts with the plain `wolfctl start`, or with its own Start in the dashboard and in Telegram.
+- A paused lane stays paused across restarts until it is resumed. Pause (`SIGUSR1`) writes `~/.wolfbet_autobot.paused` (lane K: `.laneK.paused`, mode 0600) and resume (`SIGUSR2`) removes it. A daemon reads the marker once at start, so a restart at the session end or a crash restart no longer resumes betting. The marker is never read or written per bet. `wolfctl resume K` on a lane that is not running clears its marker, so it starts unpaused, and says so. `wolfctl lane remove K` deletes it with the lane's other files.
+- `wolfctl config-set` and other config saves reload lanes 2+ even when lane 1 has no PID file. Before, lane 1 being down left the other lanes on the old config.
+- `wolfctl reset` stops every running lane before it archives the database, not only when lane 1 runs. A lane still writing would otherwise have written into the archived file.
+- New `--lane-ids autostart` (enabled and not stopped by hand) and `--lane-stopped K on|off`, used by wolfctl. Needs casino-shared 0.15.0.
+
+**Tests**: `tests/test_phase19_lane_isolation.py` covers:
+- a stop marks and disables the lane; a start clears and enables only that lane
+- lane 1 coming up leaves stopped lanes down; a bot restart brings back only the lanes not stopped by hand
+- resume clears a stopped lane's pause and leaves other paused lanes paused; lane remove drops the marker
+- reset stops a running lane 2+ while lane 1 is down
+- the registry mark round-trip and `--lane-ids autostart`; the pause marker is private and read at start; config-set reaches lane 8 with lane 1 down
+
+`tests/test_phase11i_wolfctl_verbs.py` now expects lane 1 start and restart to touch only lane 1, and a lane restart to enable its unit. Version pins updated.
+
+`VERSION` `2.66.0` -> `2.67.0`; wolfctl `v3.28` -> `v3.29`.
+
 ## v2.66.0 - the lanes on one key rotate the server seed before WolfBet runs out of nonces (2026-11-29)
 
 - WolfBet keeps one server seed per account, and every lane on that key draws its bet nonces from it. When the seed ran out mid loss chain, the lane stopped with `Auto-cycle lost mid-chain`. On 2026-11-29 lane 13 stopped that way seven losses into a chain.
