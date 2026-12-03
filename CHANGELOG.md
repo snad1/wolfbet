@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.68.0 - the config schema names every field and every strategy (2026-12-03)
+
+- `--config-schema` gives each key a plain `title` ("Strategy", "Stop at loss") and a `group` (Strategy, Strategy switching, Game, Bet size, Stops, Restarts, Pacing, Milestones, Account and connection, System), in the order the dashboard's Config page shows them. One table, `_CONFIG_LAYOUT`, places every key config-set accepts exactly once.
+- Keys whose values are codes carry `choice_labels`. `strategy_key` reads `Martingale (2)` and `Delay Martingale (7)`, and so do `hybrid_recover_strategy` and `hybrid_press_strategy` (1-7); `game` reads its `GAME_LABELS` name. The saved value is unchanged: `strategy_key=2`.
+- Clearer help, shown in `--config-show` too, for:
+  - `strategy_key` and the two switching strategies
+  - `game` and `rule`
+  - the `N:X` fields, with an example and how to turn them off
+  - `pipeline_depth` and `db_write_mode`
+- No value, validation, alias or save path changes.
+
+**Tests**: `tests/test_phase20_config_layout.py` checks that:
+- every key is placed once with a title
+- keys come in section order
+- strategy and game names match `STRATEGIES` and `GAME_LABELS`, and `strategy_key=2` still saves as `2`
+- no help points at a bare key range
+
+The config-schema contract copy (`tests/fixtures/cli_v1/`, with its SHA-256) gains the optional `title`, `group` and `choice_labels`. The `config_show` snapshot was regenerated for the new help text. Version pins updated.
+
+`VERSION` `2.67.0` -> `2.68.0`.
+
 ## v2.67.0 / wolfctl v3.29 - one lane's stop, start, pause or resume never changes another lane (2026-12-03)
 
 - `wolfctl stop K` (lanes 2+) now marks the lane stopped in the config registry and disables its unit. A later `wolfctl start`, `wolfctl restart`, `wolfctl update --critical`, `run-reset` or a reboot leaves it down. `wolfctl start K` and `wolfctl restart K` clear the mark and enable the unit again.

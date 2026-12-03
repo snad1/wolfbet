@@ -70,6 +70,13 @@
             "type": "integer",
             "minimum": 1
           },
+          "title": {"type": "string", "description": "Plain field name for the Config page."},
+          "group": {"type": "string", "description": "Config page section; keys come in section order."},
+          "choice_labels": {
+            "type": "object",
+            "description": "Readable name of each choice, keyed by the value that is saved.",
+            "additionalProperties": {"type": "string"}
+          },
           "rule_options": {
             "type": "object",
             "additionalProperties": false,

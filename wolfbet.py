@@ -1039,7 +1039,7 @@ _BASE_STATE_PATH, _BASE_PID_PATH = STATE_PATH, PID_PATH  # v2.35.0: lane 1 paths
 RUN_PATH     = os.environ.get("WOLFBET_RUN_PATH",     os.path.expanduser("~/.wolfbet_run.json"))
 PRESET_PATH  = os.environ.get("WOLFBET_PRESET_PATH",  os.path.expanduser("~/.wolfbet_presets.json"))
 LOG_DIR      = os.environ.get("WOLFBET_LOG_DIR",      os.path.expanduser("~/.wolfbet_logs"))
-VERSION      = "2.67.0"
+VERSION      = "2.68.0"
 APP_ENV      = os.environ.get("APP_ENV", "production")
 
 # ── Daily rotating logger ──
@@ -7474,12 +7474,12 @@ def cmd_list_presets():
 # ══════════════════════════════════════════════════════════
 _CONFIG_SHOW_FIELDS = [
     ("currency",              "Betting currency"),
-    ("game",                  "Game (dice / limbo / dice-auto / limbo-auto / ...)"),
-    ("rule",                  "Dice rule (over / under)"),
+    ("game",                  "dice, dice-manual and limbo place one bet per request; dice-auto and limbo-auto use WolfBet's server auto-bet, the fastest"),
+    ("rule",                  "Dice wins when the roll lands over or under the threshold"),
     ("multiplier",            "Payout multiplier"),
     ("bet_value",             "Threshold value on the dice roll"),
     ("strategy",              "Strategy name"),
-    ("strategy_key",          "Strategy key (1-8)"),
+    ("strategy_key",          "How the next bet is sized after a win or a loss"),
     ("base_bet",              "Base bet amount"),
     ("loss_mult",             "Loss multiplier (Martingale)"),
     ("win_mult",              "Win multiplier (Paroli / Anti-M)"),
@@ -7494,11 +7494,11 @@ _CONFIG_SHOW_FIELDS = [
     ("hard_cap",              "Never place a bet that would pass max_loss or the balance floor"),
     ("restart_after_loss",    "New session after a capped loss (needs recurring, hard_cap, max_loss, stop_on_balance)"),
     ("hybrid_recover_at",     "Session loss that switches to the recovery strategy"),
-    ("hybrid_recover_strategy", "Recovery strategy key (1-7)"),
+    ("hybrid_recover_strategy", "Strategy the session switches to once its loss reaches the recovery point"),
     ("hybrid_recover_bet",    "First recovery bet, as a multiple of base_bet"),
     ("hybrid_press_at",       "Session profit that switches to the press strategy"),
     ("hybrid_press_floor",    "Profit at which press hands back to the opening strategy"),
-    ("hybrid_press_strategy", "Press strategy key (1-7)"),
+    ("hybrid_press_strategy", "Strategy the session switches to once its profit reaches the press point"),
     ("hybrid_press_bet",      "First press bet, as a multiple of base_bet"),
     ("profit_increment",      "Bump base_bet by this at every profit milestone"),
     ("profit_threshold",      "Profit interval between increments"),
@@ -7508,25 +7508,112 @@ _CONFIG_SHOW_FIELDS = [
     ("streak_reset_losses",   "Restart session on first win after N losses in a row (profit ≥ 0)"),
     ("streak_reset_delay",    "Seconds to pause before the streak-reset restart"),
     ("basebet_pct",           "Base bet as % of balance (0 = off)"),
-    ("streak_delay_loss",     "Extra pause after N losses in a row  (N:sec)"),
-    ("streak_delay_win",      "Extra pause after N wins in a row  (N:sec)"),
-    ("streak_delay_bets",     "Extra pause every N bets  (N:sec)"),
-    ("streakbet_loss",        "Bet reduction after N losses  (N:factor)"),
+    ("streak_delay_loss",     "Pause on every Nth loss in a row, as N:seconds (3:2 = 2 s every 3rd loss; 0:0 = off)"),
+    ("streak_delay_win",      "Pause on every Nth win in a row, as N:seconds (3:2 = 2 s every 3rd win; 0:0 = off)"),
+    ("streak_delay_bets",     "Pause every N bets, as N:seconds (100:5 = 5 s every 100 bets; 0:0 = off)"),
+    ("streakbet_loss",        "Multiply the next bet on every Nth loss in a row, as N:factor (4:0.5 = half the bet every 4th loss; 0:1 = off)"),
     ("milestone_bets",        "Milestone every N bets (0 = off)"),
     ("milestone_wins",        "Milestone every N wins (0 = off)"),
     ("milestone_losses",      "Milestone every N losses (0 = off)"),
     ("milestone_profit",      "Milestone every X profit crossed (0 = off)"),
-    ("pipeline_depth",        "Pipelined betting depth (1 = serial, Flat-only)"),
+    ("pipeline_depth",        "Bets sent before the previous answer arrives (1 = one at a time; only Flat Bet on a manual game uses more)"),
     ("proxy",                 "HTTP/HTTPS/SOCKS5 proxy URL (credentials masked)"),
     ("purge_days",            "Bet-row retention window in days (1-30)"),
     ("seed_rotate_at",        "Rotate the key's server seed at this nonce (0 = off)"),
-    ("db_write_mode",         "Bet DB writer: async (default, batched) or sync (legacy, per-bet fsync)"),
+    ("db_write_mode",         "How bets are saved: async writes them in batches (default); sync writes each bet at once and is slower"),
     ("key_ref",               "Vault key the lane bets with (default: the main key)"),
     ("proxy_ref",             "Vault proxy the lane bets through, for a proxy with a password"),
     ("events_enabled",        "Send bets, status and lifecycle events to Redis for the dashboard"),
     ("events_url",            "Redis URL for events (set via config-set or WOLFBET_EVENTS_URL)"),
     ("custom_rules_text",     "Rule-Based custom rules (JSON per line)"),
 ]
+
+
+# The Config page's sections and plain field titles, in the order shown. Every key
+# config-set accepts appears once; the schema emits keys in this order.
+_CONFIG_LAYOUT = (
+    ("Strategy", (
+        ("strategy_key", "Strategy"),
+        ("loss_mult", "Multiply on loss"),
+        ("win_mult", "Multiply on win"),
+        ("delay_martin_threshold", "Losses before multiplying"),
+        ("custom_rules_text", "Custom rules"),
+    )),
+    ("Strategy switching", (
+        ("hybrid_recover_at", "Switch to recovery at loss"),
+        ("hybrid_recover_strategy", "Recovery strategy"),
+        ("hybrid_recover_bet", "First recovery bet"),
+        ("hybrid_press_at", "Switch to press at profit"),
+        ("hybrid_press_strategy", "Press strategy"),
+        ("hybrid_press_bet", "First press bet"),
+        ("hybrid_press_floor", "Leave press at profit"),
+    )),
+    ("Game", (
+        ("game", "Game"),
+        ("rule", "Dice direction"),
+        ("multiplier", "Payout multiplier"),
+        ("currency", "Currency"),
+    )),
+    ("Bet size", (
+        ("base_bet", "Base bet"),
+        ("basebet_pct", "Base bet as % of balance"),
+        ("streakbet_loss", "Change the bet on a losing streak"),
+        ("profit_increment", "Raise the base bet by"),
+        ("profit_threshold", "Raise it every"),
+        ("profit_increment_scope", "Count profit over"),
+    )),
+    ("Stops", (
+        ("max_profit", "Stop at profit"),
+        ("max_loss", "Stop at loss"),
+        ("max_bets", "Stop after bets"),
+        ("max_wins", "Stop after wins"),
+        ("stop_on_balance", "Stop at balance floor"),
+        ("balance_goal", "Stop at balance goal"),
+        ("hard_cap", "Never bet past a stop"),
+    )),
+    ("Restarts", (
+        ("recurring", "New session after a stop"),
+        ("recurring_delay", "Pause between sessions"),
+        ("restart_after_loss", "New session after a capped loss"),
+        ("streak_reset_losses", "Restart after a losing streak"),
+        ("streak_reset_delay", "Pause before that restart"),
+    )),
+    ("Pacing", (
+        ("bet_delay", "Pause between bets"),
+        ("streak_delay_loss", "Pause on losing streaks"),
+        ("streak_delay_win", "Pause on winning streaks"),
+        ("streak_delay_bets", "Pause every N bets"),
+        ("pipeline_depth", "Bets in flight"),
+    )),
+    ("Milestones", (
+        ("milestone_bets", "Every N bets"),
+        ("milestone_wins", "Every N wins"),
+        ("milestone_losses", "Every N losses"),
+        ("milestone_profit", "Every profit step"),
+    )),
+    ("Account and connection", (
+        ("key_ref", "API key"),
+        ("proxy", "Proxy"),
+        ("proxy_ref", "Proxy from the vault"),
+        ("seed_rotate_at", "Rotate the server seed at"),
+    )),
+    ("System", (
+        ("db_write_mode", "Bet history writes"),
+        ("purge_days", "Keep bet rows for (days)"),
+        ("events_enabled", "Send live events"),
+        ("events_url", "Events Redis URL"),
+    )),
+)
+
+
+def _choice_labels(key: str) -> Optional[dict]:
+    """Readable names for a key whose values are codes, e.g. {"2": "Martingale (2)"}."""
+    if key == "strategy_key" or key in ("hybrid_recover_strategy", "hybrid_press_strategy"):
+        choices = _CONFIG_VALUE_RULES[key]["choices"]
+        return {k: f"{STRATEGY_NAMES[k]} ({k})" for k in choices}
+    if key == "game":
+        return {k: GAME_LABELS.get(k, k) for k in _CONFIG_VALUE_RULES[key]["choices"]}
+    return None
 
 
 def _fmt_config_value(field: str, val) -> str:
@@ -7780,11 +7867,16 @@ def _config_schema_data() -> dict:
              "live_reload": key in _LIVE_RELOAD_KEYS,
              "lane_overridable": key not in _LANE_FORBIDDEN_KEYS,
              "restart": _SETTINGS[key][0],
-             "help": helps[key]}
-            for key in sorted(_TWEAK_PARAMS)]
+             "help": helps[key],
+             "title": title,
+             "group": group}
+            for group, fields in _CONFIG_LAYOUT for key, title in fields]
     for entry in keys:
         if entry["key"] == "custom_rules_text":
             entry["rule_options"] = _rule_options()
+        labels = _choice_labels(entry["key"])
+        if labels:
+            entry["choice_labels"] = labels
     return {"keys": keys,
             "lanes": {"count": {"min": 1, "max": _lanes_max(_read_config_raw())},
                       "split": {"choices": list(LANE_SPLIT_MODES)},
