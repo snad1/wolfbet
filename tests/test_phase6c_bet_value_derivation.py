@@ -37,7 +37,7 @@ import wolfbet as wb  # noqa: E402
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.67.0"
+    assert wb.VERSION == "2.68.0"
 
 
 # ── _derive_bet_value ───────────────────────────────────

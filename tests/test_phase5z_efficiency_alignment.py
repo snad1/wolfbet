@@ -36,7 +36,7 @@ def _reset():
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.67.0"
+    assert wb.VERSION == "2.68.0"
 
 
 # ── cycle_mean helper ────────────────────────────────────
