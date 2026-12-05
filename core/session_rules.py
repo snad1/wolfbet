@@ -5,13 +5,13 @@ them from its bet loop, its backtest loop and its start-up check.
 """
 
 import math
-from typing import Optional
 
 PHASE_BASE = "base"
 PHASE_RECOVER = "recover"
 PHASE_PRESS = "press"
 
 HALF_SAT = 5e-9
+SAT = 1e-8
 
 _OFF_VALUES = ("", "off", "none", "0", "disable", "false", "no", "n")
 _ON_VALUES = ("on", "true", "yes", "y", "1")
@@ -34,7 +34,7 @@ def _finite(name: str, raw) -> float:
     return number
 
 
-def parse_amount(name: str, raw) -> Optional[float]:
+def parse_amount(name: str, raw) -> float | None:
     """Parse a money amount. Off values and zero return None; nan, inf and negatives are refused."""
     if _is_off(raw):
         return None
@@ -71,8 +71,8 @@ def parse_strategy_key(name: str, raw) -> str:
     return key
 
 
-def next_phase(phase: str, profit: float, recover_at: Optional[float],
-               press_at: Optional[float], press_floor: float = 0.0) -> str:
+def next_phase(phase: str, profit: float, recover_at: float | None,
+               press_at: float | None, press_floor: float = 0.0) -> str:
     """Phase for the next bet, from the session profit so far.
 
     Recover holds until the session is back to break-even. Press holds while
@@ -89,14 +89,14 @@ def next_phase(phase: str, profit: float, recover_at: Optional[float],
     return PHASE_BASE
 
 
-def loss_room(profit: float, max_loss: Optional[float]) -> float:
+def loss_room(profit: float, max_loss: float | None) -> float:
     """Largest bet that keeps the session loss within max_loss. No usable cap means no room."""
     if max_loss is None or not math.isfinite(max_loss):
         return 0.0
     return max(profit + abs(max_loss), 0.0)
 
 
-def floor_room(balance: float, floor: Optional[float]) -> float:
+def floor_room(balance: float, floor: float | None) -> float:
     """Largest bet that keeps the balance at or above the floor. No floor means no limit."""
     if floor is None:
         return math.inf
@@ -105,7 +105,7 @@ def floor_room(balance: float, floor: Optional[float]) -> float:
     return max(balance - floor, 0.0)
 
 
-def _number(value) -> Optional[float]:
+def _number(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if math.isfinite(value) else None
@@ -123,6 +123,59 @@ def _progression_errors(name: str, key: str, loss_mult, win_mult) -> list:
     if key in _RAISE_ON_WIN and not (_usable(win_mult) and win_mult > 1):
         return [f"{name} {key} raises the bet after a win and needs win_mult above 1 (now {win_mult})"]
     return []
+
+
+def _raise_grows(sats: int, mult: float) -> bool:
+    """WolfBet rounds a raised bet to the nearest satoshi: a raise of half a satoshi or less
+    may round back to the same bet."""
+    return sats * (mult - 1) > 0.5 + 1e-9
+
+
+def _server_mult(loss_mult: float) -> float:
+    """The raise WolfBet applies: the auto-bet takes a whole percent, the manual path the exact
+    multiplier, so the smaller of the two decides whether a bet can grow."""
+    return min(loss_mult, 1 + round((loss_mult - 1) * 100) / 100)
+
+
+def min_growing_base(loss_mult) -> float | None:
+    """Smallest base bet whose first raise survives the rounding; None when no bet can grow."""
+    if not (_usable(loss_mult) and _server_mult(loss_mult) > 1):
+        return None
+    mult = _server_mult(loss_mult)
+    sats = max(1, math.floor(0.5 / (mult - 1)))
+    while not _raise_grows(sats, mult):
+        sats += 1
+    return round(sats * SAT, 8)
+
+
+def growth_errors(cfg: dict) -> list:
+    """Strategies that raise the bet after a loss but whose bet the rounding never lets grow.
+
+    Checks the base phase (strategy_key with base_bet) and the recovery phase (its strategy
+    with base_bet x hybrid_recover_bet). A missing loss_mult is reported elsewhere.
+    """
+    loss_mult = cfg.get("loss_mult")
+    if not (_usable(loss_mult) and loss_mult > 1):
+        return []
+    base_bet = _number(cfg.get("base_bet")) or 0.0
+    bets = [("base bet", str(cfg.get("strategy_key")), base_bet)]
+    if cfg.get("hybrid_recover_at") is not None and _usable(cfg.get("hybrid_recover_bet")):
+        bets.append(("first recovery bet", str(cfg.get("hybrid_recover_strategy")),
+                     base_bet * cfg["hybrid_recover_bet"]))
+    errors = []
+    for name, key, bet in bets:
+        sats = round(bet / SAT)
+        if key not in _RAISE_ON_LOSS or sats < 1 or _raise_grows(sats, _server_mult(loss_mult)):
+            continue
+        least = min_growing_base(loss_mult)
+        if least is None:
+            errors.append(f"Martingale can't grow: loss mult {loss_mult:g} rounds to a 0% raise. "
+                          "Use a loss mult of 1.01 or more.")
+        else:
+            errors.append(f"Martingale can't grow: {bet:.8f} × {loss_mult:g} rounds back to "
+                          f"{bet:.8f}. Use a {name} of at least {least:.8f}, "
+                          "or a larger loss mult.")
+    return errors
 
 
 def config_errors(cfg: dict) -> list:
@@ -143,6 +196,10 @@ def config_errors(cfg: dict) -> list:
     phases_on = recover_at is not None or press_at is not None
     cap_on = bool(cfg.get("hard_cap")) or phases_on
     cap_ok = max_loss > 0
+
+    # A base bet sized from the balance is checked when the session computes it.
+    if not _usable(cfg.get("basebet_pct")):
+        errors += growth_errors(cfg)
 
     if cap_on and not cap_ok:
         owner = "hybrid phases need" if phases_on else "hard_cap needs"

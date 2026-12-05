@@ -24,7 +24,7 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 
 def _strip_ansi(s: str) -> str:
@@ -116,4 +116,4 @@ def test_segment_elided_when_threshold_missing():
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"

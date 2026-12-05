@@ -9,8 +9,9 @@ _WOLFBET_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _WOLFBET_DIR)
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
-from shared.core import lanes, vault  # noqa: E402
+from shared.core import lanes, vault
+
+import wolfbet as wb
 
 
 def test_the_bot_uses_the_shared_helpers():
@@ -29,4 +30,4 @@ def test_an_older_casino_shared_is_named_instead_of_a_traceback(tmp_path):
     r = subprocess.run([sys.executable, os.path.join(_WOLFBET_DIR, "wolfbet.py"), "--help"],
                        cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 1
-    assert r.stderr.strip() == "casino-shared 0.15.0 or newer is needed: run wolfctl update"
+    assert r.stderr.strip() == "casino-shared 0.16.0 or newer is needed: run wolfctl update"

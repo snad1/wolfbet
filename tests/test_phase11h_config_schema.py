@@ -7,11 +7,9 @@ nothing. The real set now validates every pair before it writes anything.
 Run: APP_ENV=testing pytest wolfbet/tests/test_phase11h_config_schema.py -q
 """
 
-import hashlib
 import io
 import json
 import os
-import signal
 import sys
 
 import pytest
@@ -25,8 +23,9 @@ for _p in (_WOLFBET_DIR, _HERE):
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
-from test_phase11g_json_outputs import _CONFIG, SECRETS  # noqa: E402
+from test_phase11g_json_outputs import _CONFIG, SECRETS
+
+import wolfbet as wb
 
 _FIXTURES = os.path.join(_HERE, "fixtures", "cli_v1")
 _SNAPSHOTS = os.path.join(_FIXTURES, "snapshots")
@@ -180,7 +179,8 @@ def test_schema_defaults_and_lanes(env, capsys):
     assert doc["lanes"] == {"count": {"min": 1, "max": wb.LANES_MAX_DEFAULT},
                             "split": {"choices": list(wb.LANE_SPLIT_MODES)},
                             "override_lanes": {"min": 2, "max": wb.LANE_ID_MAX},
-                            "unset_values": ["default", "unset", "inherit"]}
+                            "unset_values": ["default", "unset", "inherit"],
+                            "presets": {"name_pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"}}
 
 
 def _dry(env, capsys, *pairs):

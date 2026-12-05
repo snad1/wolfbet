@@ -25,12 +25,12 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"
 
 
 # ── recurring_delay accepts values previously clamped ────

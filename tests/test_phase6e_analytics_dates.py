@@ -20,14 +20,14 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
-from tg import handlers as tg_handlers, engine as tg_engine, bot as tg_bot  # noqa: E402
-import tg  # noqa: E402
+import tg
+import wolfbet as wb
+from tg import handlers as tg_handlers
 
 
 # ── VERSION ──────────────────────────────────────────────
 def test_wolfbet_version():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"
 
 
 def test_tg_version():

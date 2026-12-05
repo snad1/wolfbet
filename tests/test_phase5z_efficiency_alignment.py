@@ -22,7 +22,7 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 
 def _reset():
@@ -36,7 +36,7 @@ def _reset():
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"
 
 
 # ── cycle_mean helper ────────────────────────────────────

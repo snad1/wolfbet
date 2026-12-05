@@ -23,7 +23,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _WOLFBET_DIR = os.path.dirname(_HERE)
@@ -32,12 +31,12 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"
 
 
 # ── _derive_bet_value ───────────────────────────────────

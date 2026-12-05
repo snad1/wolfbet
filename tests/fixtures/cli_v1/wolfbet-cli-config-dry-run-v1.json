@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "wolfbet-cli-config-dry-run-v1.json",
   "title": "wolfbet.py --config-set --dry-run --json KEY=VALUE ...",
-  "description": "What a config-set would change, validated like the real set and written nowhere. Base entries include lanes / lane_split and values derived from the change (bet_value after multiplier). A lane entry with removed=true drops the override so the lane uses the base value.",
+  "description": "What a config-set would change, validated like the real set and written nowhere. Base entries include lanes / lane_split and values derived from the change (bet_value after multiplier). A lane entry with removed=true drops the override so the lane uses the base value. A lane row with key preset moves the lane to that preset (removed=true: back to Base).",
   "oneOf": [
     {
       "$ref": "#/$defs/ok"
@@ -159,6 +159,77 @@
           "items": {
             "type": "string"
           }
+        },
+        "presets": {
+          "type": "object",
+          "description": "Changes to named presets; a row with key preset and removed=true deletes the preset. Lanes running from a changed preset are listed under lanes.",
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9_-]{0,31}$": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "old",
+                  "new",
+                  "apply",
+                  "removed"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "old": {},
+                  "new": {},
+                  "apply": {
+                    "enum": [
+                      "live",
+                      "restart"
+                    ]
+                  },
+                  "removed": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "key": {
+                          "enum": [
+                            "proxy",
+                            "events_url"
+                          ]
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "old": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[^@]*$",
+                          "description": "scheme://host[:port] only; userinfo is never printed"
+                        },
+                        "new": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[^@]*$",
+                          "description": "scheme://host[:port] only; userinfo is never printed"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
