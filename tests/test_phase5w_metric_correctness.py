@@ -16,7 +16,6 @@ Run: WOLFBET_ENV=testing pytest wolfbet/tests/test_phase5w_metric_correctness.py
 
 import inspect
 import os
-import re
 import sys
 from collections import deque
 
@@ -27,7 +26,7 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 
 def _reset_metric_state():
@@ -43,7 +42,7 @@ def _reset_metric_state():
 
 # ── Version ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"
 
 
 # ── Defect A: overhead stable across single-sample perturbation ─

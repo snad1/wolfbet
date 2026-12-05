@@ -313,6 +313,20 @@ wolfctl config-set lane2.base_bet=default      # drop the override (use base)
 
 `api_key`, `currency`, `game`, `proxy`, `purge_days`, `db_write_mode` and `pipeline_depth` are shared and can't be overridden. `config-show` lists the overrides. Base changes reload every running lane (SIGHUP). Lane overrides reload just that lane.
 
+**Presets.** A preset is a named set of lane settings, key included. A lane, lane 1 too, runs from Base or from one preset, plus its own overrides:
+
+```bash
+wolfctl config-set preset.dice-2gale.base_bet=0.00000002 preset.dice-2gale.key_ref=snad
+wolfctl config-set lane1.preset=dice-2gale lane12.preset=dice-2gale
+wolfctl config-set preset.dice-2gale.loss_mult=1.5   # lanes 1 and 12 follow
+wolfctl config-set lane12.preset=default             # lane 12 back to Base
+wolfctl config-set preset.dice-2gale=delete          # refused while a lane uses it
+```
+
+A lane's config is Base, then its preset, then its overrides. Editing a preset reloads only the lanes on it.
+
+**A bet that can't grow is refused.** WolfBet rounds a raised bet to the nearest satoshi, so 0.00000001 × 1.26 stays 0.00000001 and a Martingale never wins a loss back. `config-set` refuses such a base bet for Base, a preset or a lane, and a saved one refuses to start.
+
 **Speed and throttling.**
 - The rate-limit headers are account-wide, so every lane sees the same remaining quota. Below 10% of the quota left, each lane adds a small per-bet delay (up to 250 ms) that grows as the quota runs out. Lanes ease off together instead of all hitting the hard pause at once. A single lane never reaches this zone in normal use, so it doesn't slow down. 429 / Retry-After handling stays as the backstop.
 - `/auto/start` calls (one per session per lane) are spaced across all lanes through a shared lock file (`~/.wolfbet_autostart.lock`), and lane K's first start is staggered by `(K−1)·2s`, so restarts don't collide into 429s.
@@ -466,7 +480,7 @@ All configuration can be set via environment variables (recommended for servers)
 | `WOLFBET_CONFIG_PATH` | `~/.wolfbet_autobot.json` | Saved config path |
 | `WOLFBET_STATE_PATH` | `~/.wolfbet_autobot_live.json` | Live-state snapshot (monitor reads this) |
 | `WOLFBET_PID_PATH` | `~/.wolfbet_autobot.pid` | Daemon PID file |
-| `WOLFBET_PRESET_PATH` | `~/.wolfbet_presets.json` | Named preset store |
+| `WOLFBET_PRESET_PATH` | `~/.wolfbet_presets.json` | Old preset store, imported once into the config `presets` block |
 | `WOLFBET_LOG_DIR` | `~/.wolfbet_logs` | Log directory (daily rotation, 30-day retention) |
 | `WOLFBET_TG_TOKEN` | *(none)* | Telegram bot token |
 | `WOLFBET_TG_DATA` | `~/.wolfbot_tg` | Per-user Telegram data dir |
@@ -673,7 +687,7 @@ Measured with the bot's code: about 6.7 switches and 9,000 bets per session (abo
 | `~/.wolfbet_autobot.json` | Saved wizard config | 0600 |
 | `~/.wolfbet_autobot_live.json` | Live-state snapshot (monitor reads this) | 0600 |
 | `~/.wolfbet_autobot.pid` | Daemon PID file | 0600 |
-| `~/.wolfbet_presets.json` | Named preset store | 0600 |
+| `~/.wolfbet_presets.json` | Old preset store, imported once and renamed `.imported` | 0600 |
 | `~/.wolfbet_logs/` | Daily-rotated logs (30-day retention) | 0700 |
 | `~/.wolfbot_tg/` | Per-user Telegram bot data dir | 0700 |
 

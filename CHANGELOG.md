@@ -1,5 +1,40 @@
 # Changelog
 
+## v2.69.0 - a Martingale that can't grow is refused; lanes run from shared presets (2026-12-05)
+
+WolfBet rounds a raised bet to the nearest satoshi. A base bet of 0.00000001 with loss mult 1.26 therefore never grows: 1.26 satoshi rounds back to 1. The chain never wins back a loss, the session drifts below 0, and the loss streak reset (which needs a session at 0 or above) never fires.
+
+**A bet that can't grow is refused:**
+- Martingale (2), WolfRider (6) and Delay Martingale (7) are checked, and so is the recovery phase when its strategy is one of them (first bet = base_bet × hybrid_recover_bet). The check uses the smaller of the exact multiplier and WolfBet's whole-percent auto-bet raise, and needs a raise of more than half a satoshi.
+- `--config-set` refuses a change that leaves Base, a preset or an enabled lane unable to grow, and names the place: "Lane 12: Martingale can't grow: 0.00000001 × 1.26 rounds back to 0.00000001. Use a base bet of at least 0.00000002, or a larger loss mult." A place the change does not touch is left alone, so one wrong lane never blocks fixing another.
+- At start, a saved config that can't grow is refused like other unusable session rules (`START REFUSED`, no respawn).
+- With base bet % sizing, a recomputed base that can't grow stops the session with "Base bet can't grow: …", which never restarts.
+- The streak reset rule (only at 0 or above) is unchanged.
+
+**Presets:**
+- The config gets a `presets` block: `{name: {key: value}}`. A preset holds lane settings (names: a-z, 0-9, `_`, `-`, up to 32 characters; at most 50 presets). Keys no lane may set are ignored, and a plain proxy URL is never kept (use `proxy_ref`).
+- A lane, lane 1 included, may run from a preset: its config is Base, then the preset, then its own overrides, then the bet split. The preset's key and currency decide the lane's account. A base bet from a preset is never split. A lane whose preset is gone runs from Base.
+- `--config-set`:
+  - `preset.NAME.KEY=VALUE` sets a field, creating the preset.
+  - `preset.NAME.KEY=default` drops the field.
+  - `preset.NAME=delete` deletes the preset; this is refused while a lane uses it.
+  - `laneK.preset=NAME` moves lane K to the preset; `laneK.preset=default` moves it back to Base.
+
+  Values are validated like lane overrides. Lanes on an edited preset reload: live keys apply at once, restart keys wait for each lane's session end.
+- `--config-schema` lists `lanes.presets.name_pattern`, so a caller knows the bot takes preset changes.
+- `--config-show --json` adds `presets` and `lane_presets`. `--config-set --dry-run --json` adds `presets` (rows per preset; deleting a preset is a `preset` row with `removed: true`) and lists, under `lanes`, every lane whose values a preset change moves, plus a `preset` row when a lane changes preset.
+- Base is now loaded on its own by `--config-show`, `--config-set` and the wizard, so a lane 1 preset is never written into Base. As a result, `--config-show` shows the saved base bet, not lane 1's share under the bet split.
+- The wizard's presets (`--preset`, `--list-presets`, the save step) use the same block. On first use, `~/.wolfbet_presets.json` is imported once and renamed `.imported`. Only lane settings are kept, the proxy is dropped, and a name already in the config wins.
+
+**Tests**:
+- `tests/test_phase21_presets_growth.py` (new) covers the rounding rule, save, start and base bet % refusals, and every preset scenario.
+- `tests/test_phase4a_presets.py` now uses the config block.
+- A new autouse fixture in `tests/conftest.py` points `CONFIG_PATH` and `PRESET_PATH` at temp files, so no test touches the real home config.
+
+The config-show and dry-run contract copies (`tests/fixtures/cli_v1/`, with their SHA-256) gain the optional preset fields. The `config_show` snapshot shows the saved base bet. Needs casino-shared 0.16.0.
+
+`VERSION` `2.68.0` -> `2.69.0`.
+
 ## v2.68.0 - the config schema names every field and every strategy (2026-12-03)
 
 - `--config-schema` gives each key a plain `title` ("Strategy", "Stop at loss") and a `group` (Strategy, Strategy switching, Game, Bet size, Stops, Restarts, Pacing, Milestones, Account and connection, System), in the order the dashboard's Config page shows them. One table, `_CONFIG_LAYOUT`, places every key config-set accepts exactly once.

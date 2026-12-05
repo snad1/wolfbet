@@ -20,10 +20,10 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import pytest  # noqa: E402
+import pytest
 
-import wolfbet as wb  # noqa: E402
-from core import session_rules as sr  # noqa: E402
+import wolfbet as wb
+from core import session_rules as sr
 
 SAT = 1e-8
 TARGET = 100 * SAT          # one session aims for 100 sats
@@ -740,7 +740,6 @@ def test_auto_cycle_restarts_in_the_red_when_a_phase_owns_recovery(monkeypatch):
 
     def _bet(_amount):
         s.running = False
-        return None
 
     monkeypatch.setattr(wb, "_recover_expired_session", _recover)
     monkeypatch.setattr(wb, "api_place_bet", _bet)
@@ -1133,7 +1132,7 @@ def test_backtest_command_refuses_rules_that_cannot_work(monkeypatch, tmp_path, 
 
 
 def test_version():
-    assert wb.VERSION == "2.68.0"
+    assert wb.VERSION == "2.69.0"
 
 
 # ── the switching is visible in the live log ──────────────

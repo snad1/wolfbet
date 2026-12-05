@@ -70,31 +70,117 @@
             "type": "integer",
             "minimum": 1
           },
-          "title": {"type": "string", "description": "Plain field name for the Config page."},
-          "group": {"type": "string", "description": "Config page section; keys come in section order."},
+          "title": {
+            "type": "string",
+            "description": "Plain field name for the Config page."
+          },
+          "group": {
+            "type": "string",
+            "description": "Config page section; keys come in section order."
+          },
           "choice_labels": {
             "type": "object",
             "description": "Readable name of each choice, keyed by the value that is saved.",
-            "additionalProperties": {"type": "string"}
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "rule_options": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["cond_types", "seq_modes", "seq_triggers", "profit_fields", "bet_fields", "ops", "actions"],
+            "required": [
+              "cond_types",
+              "seq_modes",
+              "seq_triggers",
+              "profit_fields",
+              "bet_fields",
+              "ops",
+              "actions"
+            ],
             "properties": {
-              "cond_types": {"type": "array", "items": {"type": "string"}},
-              "seq_modes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["key", "label"], "properties": {"key": {"type": "string"}, "label": {"type": "string"}}}},
-              "seq_triggers": {"type": "array", "items": {"type": "string"}},
-              "profit_fields": {"type": "array", "items": {"type": "string"}},
-              "bet_fields": {"type": "array", "items": {"type": "string"}},
-              "ops": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["key", "label"], "properties": {"key": {"type": "string"}, "label": {"type": "string"}}}},
+              "cond_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seq_modes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "key",
+                    "label"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "seq_triggers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "profit_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bet_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ops": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "key",
+                    "label"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
               "actions": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["key", "label", "value"],
-                  "properties": {"key": {"type": "string"}, "label": {"type": "string"}, "value": {"type": "boolean"}}
+                  "required": [
+                    "key",
+                    "label",
+                    "value"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
@@ -193,6 +279,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "presets": {
+          "type": "object",
+          "description": "Present when the bot runs lanes from named presets: preset.NAME.KEY=VALUE, preset.NAME=delete and laneK.preset=NAME (lane 1 too) are accepted, NAME matching name_pattern.",
+          "required": [
+            "name_pattern"
+          ],
+          "properties": {
+            "name_pattern": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

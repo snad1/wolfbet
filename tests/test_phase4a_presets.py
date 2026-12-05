@@ -1,4 +1,6 @@
-"""Phase 4a tests — preset save/load round-trip for Phase 2 config fields.
+"""Phase 4a tests: preset save/load round-trip for Phase 2 config fields.
+
+Presets live in the config's presets block; an old presets file is imported once.
 
 Run: WOLFBET_ENV=testing pytest wolfbet/tests/test_phase4a_presets.py -q
 """
@@ -16,23 +18,31 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 
 @contextmanager
 def _tmp_preset_path():
-    """Swap wolfbet.PRESET_PATH for a temp file for the duration of the block."""
-    original = wb.PRESET_PATH
-    fd, path = tempfile.mkstemp(prefix="wb_test_presets_", suffix=".json")
-    os.close(fd)
-    os.remove(path)  # save_preset expects the file to NOT exist yet on first save
-    wb.PRESET_PATH = path
-    try:
-        yield path
-    finally:
-        wb.PRESET_PATH = original
-        if os.path.exists(path):
-            os.remove(path)
+    """Point the config and the old presets file at a temp dir for the block.
+
+    Yields the old presets file: a test that writes it has it imported on the next read.
+    """
+    original = wb.PRESET_PATH, wb.CONFIG_PATH
+    with tempfile.TemporaryDirectory(prefix="wb_test_presets_") as tmp:
+        wb.PRESET_PATH = os.path.join(tmp, "presets.json")
+        wb.CONFIG_PATH = os.path.join(tmp, "config.json")
+        with open(wb.CONFIG_PATH, "w") as f:
+            json.dump({}, f)
+        try:
+            yield wb.PRESET_PATH
+        finally:
+            wb.PRESET_PATH, wb.CONFIG_PATH = original
+
+
+def _saved() -> dict:
+    """The presets block of the temp config."""
+    with open(wb.CONFIG_PATH) as f:
+        return json.load(f)["presets"]
 
 
 def _reset_state_for_test():
@@ -103,10 +113,9 @@ def test_round_trip_all_phase2_fields():
 # ── Empty streak encodes to null; loads to (0, 0.0) ────────────
 def test_empty_streak_encodes_as_null():
     _reset_state_for_test()
-    with _tmp_preset_path() as path:
+    with _tmp_preset_path():
         wb.save_preset("empty_streak")
-        with open(path) as f:
-            payload = json.load(f)
+        payload = _saved()
         assert payload["empty_streak"]["streak_delay_loss"] is None
         assert payload["empty_streak"]["streakbet_loss"] is None
 
@@ -125,10 +134,9 @@ def test_populated_streak_encodes_as_string():
     _reset_state_for_test()
     wb.state.streak_delay_loss = (5, 1.5)
     wb.state.streakbet_loss = (10, 0.5)
-    with _tmp_preset_path() as path:
+    with _tmp_preset_path():
         wb.save_preset("populated_streak")
-        with open(path) as f:
-            payload = json.load(f)
+        payload = _saved()
         assert payload["populated_streak"]["streak_delay_loss"] == "5:1.5"
         assert payload["populated_streak"]["streakbet_loss"] == "10:0.5"
 
@@ -188,8 +196,8 @@ def test_malformed_streak_value_falls_back_to_zero():
         malformed = {
             "malformed": {
                 "streak_delay_loss": "not-a-tuple",  # invalid
-                "streak_delay_win": [5, 1.5],         # list instead of "N:X" — _parse_streak_delay treats as truthy but split fails
-                "streakbet_loss": "5",                # missing X — split has 1 part
+                "streak_delay_win": [5, 1.5],         # list instead of "N:X": _parse_streak_delay treats as truthy but split fails
+                "streakbet_loss": "5",                # missing X; split has 1 part
                 "streak_delay_bets": None,
             }
         }
@@ -211,10 +219,9 @@ def test_malformed_streak_value_falls_back_to_zero():
 def test_recurring_bool_serialised_as_json_bool():
     _reset_state_for_test()
     wb.state.recurring = True
-    with _tmp_preset_path() as path:
+    with _tmp_preset_path():
         wb.save_preset("bool_check")
-        with open(path) as f:
-            payload = json.load(f)
+        payload = _saved()
         assert payload["bool_check"]["recurring"] is True
 
 
@@ -222,10 +229,9 @@ def test_basebet_pct_zero_serialised_as_zero_not_none():
     """basebet_pct=0 is legitimate (disabled). Serialise as 0.0, not None."""
     _reset_state_for_test()
     wb.state.basebet_pct = 0.0
-    with _tmp_preset_path() as path:
+    with _tmp_preset_path():
         wb.save_preset("zero_pct")
-        with open(path) as f:
-            payload = json.load(f)
+        payload = _saved()
         assert payload["zero_pct"]["basebet_pct"] == 0.0
 
 

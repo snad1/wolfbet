@@ -11,7 +11,7 @@
 │ bet_value               │ 50.49000000                             │ Threshold value on the dice roll                                                         │
 │ strategy                │ Martingale                              │ Strategy name                                                                            │
 │ strategy_key            │ 2                                       │ How the next bet is sized after a win or a loss                                          │
-│ base_bet                │ 0.00003333  (live 0.00020000, +1 bumps) │ Base bet amount                                                                          │
+│ base_bet                │ 0.00010000  (live 0.00020000, +1 bumps) │ Base bet amount                                                                          │
 │ loss_mult               │ 2                                       │ Loss multiplier (Martingale)                                                             │
 │ win_mult                │ 1                                       │ Win multiplier (Paroli / Anti-M)                                                         │
 │ delay_martin_threshold  │ 3                                       │ Delay Martingale N-loss threshold                                                        │
