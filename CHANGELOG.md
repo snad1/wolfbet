@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.70.0 - a Limbo payout with more than 2 decimals is refused (2026-12-07)
+
+WolfBet's Limbo takes a payout with at most 2 decimals and answers anything finer with HTTP 422 "Payout scale is too high". A Limbo lane saved with multiplier 1.2346 therefore never started: it retried the auto-bet start every 30 seconds and showed "Starting auto-bet session..." with 0 bets. Dice sends the win chance, not the payout, so 4 decimals stay fine there.
+
+- `--config-set` refuses a change that leaves Base, a preset or an enabled lane on `limbo` or `limbo-auto` with a payout of more than 2 decimals, and names the place: "Lane 10: Limbo takes a payout with at most 2 decimals: use 1.23 or 1.24." Moving a lane to Limbo is checked too. A place the change does not touch is left alone.
+- At start, such a saved config is refused like other unusable session rules (`START REFUSED`, no respawn).
+- The payout sent with a bet is unchanged.
+
+**Tests**: `tests/test_phase21_presets_growth.py` covers the save refusals for Base, a lane, a preset and a move to Limbo, a dice lane keeping 4 decimals, a 2-decimal save and the start refusal.
+
 ## v2.69.0 - a Martingale that can't grow is refused; lanes run from shared presets (2026-12-05)
 
 WolfBet rounds a raised bet to the nearest satoshi. A base bet of 0.00000001 with loss mult 1.26 therefore never grows: 1.26 satoshi rounds back to 1. The chain never wins back a loss, the session drifts below 0, and the loss streak reset (which needs a session at 0 or above) never fires.

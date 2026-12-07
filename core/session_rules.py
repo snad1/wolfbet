@@ -178,6 +178,22 @@ def growth_errors(cfg: dict) -> list:
     return errors
 
 
+_LIMBO_GAMES = ("limbo", "limbo-auto")
+
+
+def payout_errors(cfg: dict) -> list:
+    """Limbo refuses a payout with more than 2 decimals (HTTP 422 "Payout scale is too high")."""
+    mult = _number(cfg.get("multiplier"))
+    if str(cfg.get("game") or "").lower() not in _LIMBO_GAMES or mult is None:
+        return []
+    cents = mult * 100
+    if abs(cents - round(cents)) < 1e-6:
+        return []
+    low = max(math.floor(cents) / 100, 1.01)
+    high = max(math.ceil(cents) / 100, 1.02)
+    return [f"Limbo takes a payout with at most 2 decimals: use {low:.2f} or {high:.2f}."]
+
+
 def config_errors(cfg: dict) -> list:
     """Reasons the session rules in cfg cannot work, each naming the setting to fix.
 
@@ -200,6 +216,7 @@ def config_errors(cfg: dict) -> list:
     # A base bet sized from the balance is checked when the session computes it.
     if not _usable(cfg.get("basebet_pct")):
         errors += growth_errors(cfg)
+    errors += payout_errors(cfg)
 
     if cap_on and not cap_ok:
         owner = "hybrid phases need" if phases_on else "hard_cap needs"
