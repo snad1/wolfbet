@@ -18,9 +18,9 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-from tg import engine as tg_engine  # noqa: E402
-from tg import handlers as tg_handlers  # noqa: E402
-from tg import bot as tg_bot  # noqa: E402
+from tg import bot as tg_bot
+from tg import engine as tg_engine
+from tg import handlers as tg_handlers
 
 
 def _mk_engine(db_path):
@@ -232,4 +232,4 @@ def test_help_mentions_new_commands():
 # ── version ───────────────────────────────────────────────
 def test_tg_version_bumped():
     import tg
-    assert tg.VERSION == "1.31.1"
+    assert tg.VERSION == "1.31.2"
