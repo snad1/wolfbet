@@ -1,11 +1,11 @@
-"""/web signs a one-time dashboard link the dashboard can verify, and says when it isn't set up.
+"""/web sends the one-time dashboard link, and says when it isn't set up.
+
+The link and its token are tested in casino-shared (tests/test_tg_dashboard_link.py).
 
 Run: APP_ENV=testing .venv-test/bin/python -m pytest wolfbet/tests/test_phase11q_tg_dashboard_link.py -q
 """
 
 import asyncio
-import base64
-import hashlib
 import json
 import os
 import sys
@@ -20,52 +20,11 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-from tg import config as tg_config  # noqa: E402
-from tg import control_socket as ctl  # noqa: E402
-from tg import dashboard_link  # noqa: E402
-from tg import handlers as tg_handlers  # noqa: E402
+from tg import config as tg_config
+from tg import control_socket as ctl
+from tg import handlers as tg_handlers
 
-_GOLDEN = os.path.join(_HERE, "fixtures", "tg_login_v1")
 SECRET = "test-dashboard-link-0123456789abcdefXYZ-q8"
-
-
-def _golden():
-    with open(os.path.join(_GOLDEN, "token.json")) as f:
-        return json.load(f)
-
-
-def test_fixture_copies_match_the_contract_checksums():
-    with open(os.path.join(_GOLDEN, "SHA256SUMS")) as f:
-        for line in f:
-            digest, name = line.split()
-            with open(os.path.join(_GOLDEN, name), "rb") as fixture:
-                assert hashlib.sha256(fixture.read()).hexdigest() == digest, name
-
-
-def test_the_signer_reproduces_the_golden_token():
-    case = _golden()
-    assert dashboard_link.sign(case["secret"], case["uid"], case["id"], case["exp"]) == case["token"]
-
-
-def test_a_link_carries_the_token_in_the_fragment_and_expires_in_five_minutes():
-    url = dashboard_link.login_url("https://dash.example.com/", SECRET, 42, now=1000)
-    base, token = url.split("#token=")
-    assert base == "https://dash.example.com/tg/login"
-    body = token.split(".")[0]
-    payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-    assert payload["uid"] == 42 and payload["exp"] == 1300 and payload["v"] == 1
-    assert len(payload["id"]) >= 16
-
-
-def test_two_links_never_share_an_id():
-    one = dashboard_link.login_url("https://d", SECRET, 42)
-    two = dashboard_link.login_url("https://d", SECRET, 42)
-    assert one != two
-
-
-@pytest.mark.parametrize("secret", ["short", "a" * 40, "change-me-please-change-me-please-0123", "x" * 64])
-def test_weak_secrets_are_refused(secret):
-    assert dashboard_link.secret_problem(secret) is not None
 
 
 class _Message:

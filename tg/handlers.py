@@ -1,16 +1,16 @@
 """Telegram command handlers: all bot commands and callback queries."""
 
-import os
-import json
-import time
-import shutil
 import asyncio
+import json
+import os
+import shutil
 import sqlite3
 import subprocess
+import time
 from datetime import datetime
-from typing import Dict
 
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from shared.core.lanes import LANE_NAME_RE  # noqa: F401  (tests read the rule here)
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
@@ -18,56 +18,78 @@ from telegram.ext import ContextTypes
 # validate_proxy: broader off-value vocabulary than the old inline check.
 # mask_proxy: port-safe (previously leaked "None" when the URL had no port).
 # percentile + benchmark_verdict: TG /benchmark gains p50/p99 + plain verdict.
-from core.net_helpers import validate_proxy, mask_proxy
-from shared.core.lanes import LANE_NAME_RE  # noqa: F401  (tests read the rule here)
+from core.net_helpers import mask_proxy, validate_proxy
+
 try:
+    from shared.tg import dashboard_link
     from shared.tg.lanes import (  # noqa: F401  (the bot and tests use these names)
-        LANE_NAME_RULE, LaneCommands, LaneSite, default_key_label,
-        lane_buttons as _lane_buttons, lane_name_ok as _lane_name_ok,
+        LANE_NAME_RULE,
+        LaneCommands,
+        LaneSite,
+        default_key_label,
+    )
+    from shared.tg.lanes import (
+        lane_buttons as _lane_buttons,
+    )
+    from shared.tg.lanes import (
+        lane_name_ok as _lane_name_ok,
     )
 except ImportError:
-    raise SystemExit("casino-shared 0.13.0 or newer is needed: run wolfctl update")
+    raise SystemExit("casino-shared 0.17.0 or newer is needed: run wolfctl update")
+from core.database import cleanup_old_bets, migrate_db
+from core.diagnostics import benchmark_verdict, percentile
+from core.strategy import (
+    STRATEGIES,
+    STRATEGY_BY_NAME,
+    STRATEGY_NAMES,
+    StrategyRule,
+    describe_rule,
+    load_rules_from_text,
+)
 from core.validation import finite_float
-from core.diagnostics import percentile, benchmark_verdict
 
-from . import VERSION, dashboard_link
+from . import VERSION
 from .config import APP_ENV, CONFIG_KEYS, DATA_DIR, TIERS, get_user_tier, logger
 from .database import (
-    user_db_path, load_user_config, save_user_config,
-    fetch_all, fetch_one, execute,
-    load_presets, save_presets,
+    execute,
+    fetch_all,
+    fetch_one,
+    load_presets,
+    load_user_config,
+    save_presets,
+    save_user_config,
+    user_db_path,
 )
-from core.database import migrate_db, cleanup_old_bets
-from core.strategy import (
-    STRATEGIES, STRATEGY_NAMES, STRATEGY_BY_NAME, StrategyRule,
-    describe_rule, load_rules_from_text,
-)
-from .engine import BettingEngine, STREAK_RESET_REASON
+from .engine import STREAK_RESET_REASON, BettingEngine
 from .formatter import (
-    format_status, format_stop, format_milestone, format_session_row,
-    format_session_detail, format_all_time, format_lastbets,
+    format_all_time,
+    format_lastbets,
+    format_milestone,
+    format_session_detail,
+    format_session_row,
+    format_status,
+    format_stop,
 )
-
 
 # ── Active engines (multiple per user) ───────────────────
 # user_id → {slot: BettingEngine}
-active_engines: Dict[int, Dict[int, BettingEngine]] = {}
-_engine_chat_ids: Dict[int, int] = {}  # user_id → chat_id for resume
-_next_slot: Dict[int, int] = {}  # user_id → next slot number
+active_engines: dict[int, dict[int, BettingEngine]] = {}
+_engine_chat_ids: dict[int, int] = {}  # user_id → chat_id for resume
+_next_slot: dict[int, int] = {}  # user_id → next slot number
 
 
 # ── Recurring bet state ─────────────────────────────────
 # recurring_state[user_id][slot] = {"delay": int, "chat_id": int, "config": dict, "timer_task": Task|None}
-recurring_state: Dict[int, Dict[int, dict]] = {}
+recurring_state: dict[int, dict[int, dict]] = {}
 
 # ── Active monitors ─────────────────────────────────────
 # user_id → {slot: asyncio.Task}
-active_monitors: Dict[int, Dict[int, asyncio.Task]] = {}
+active_monitors: dict[int, dict[int, asyncio.Task]] = {}
 
 # ── Recurring notification throttle ──────────────────────
 # Prevents Telegram flood bans during fast recurring cycles.
 # user_id → {"stop": float, "start": float}  (unix timestamps)
-_recurring_notify_ts: Dict[int, Dict[str, float]] = {}
+_recurring_notify_ts: dict[int, dict[str, float]] = {}
 RECURRING_NOTIFY_THROTTLE = 30  # max one stop + one start notification per 30s per user
 
 
@@ -81,7 +103,7 @@ def _throttle_recurring(user_id: int, kind: str) -> bool:
     return False
 
 
-def _get_running(user_id: int) -> Dict[int, BettingEngine]:
+def _get_running(user_id: int) -> dict[int, BettingEngine]:
     """Return {slot: engine} for running engines only."""
     return {s: e for s, e in active_engines.get(user_id, {}).items() if e.running}
 
@@ -374,7 +396,7 @@ async def cmd_benchmark(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"  Failed: `{failed}`\n",
         f"  Max theoretical: `{theoretical_bps:.1f}` bets/sec",
         f"\n_{verdict}_",
-        f"\n*Individual times:*",
+        "\n*Individual times:*",
         f"`{'  '.join(f'{t:.0f}ms' if t > 0 else 'FAIL' for t in times)}`",
     ]
     await msg.edit_text("\n".join(lines), parse_mode="Markdown")
@@ -407,7 +429,7 @@ async def cmd_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 lines.append(f"`{cur:>6}  {amt:.8f}`")
         await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
     except Exception as e:
-        from telegram.error import RetryAfter, NetworkError, TimedOut
+        from telegram.error import NetworkError, RetryAfter, TimedOut
         if isinstance(e, (RetryAfter, NetworkError, TimedOut)):
             logger.warning("cmd_balance send failed: %s", e)
             return
@@ -1085,7 +1107,7 @@ async def cmd_bet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(e.text, parse_mode="Markdown")
         return
 
-    from .engine import GAME_LABELS, GAME_ENDPOINTS
+    from .engine import GAME_ENDPOINTS, GAME_LABELS
     game_label = GAME_LABELS.get(engine.game, engine.game)
     ep = GAME_ENDPOINTS.get(engine.game, ("", 1, 480, None))
 
@@ -1117,7 +1139,7 @@ async def _safe_send(app, chat_id, text, **kwargs):
     On a Markdown parse error, retries once as plain text so the user always
     sees the notification: preventing silent /status-style outages.
     """
-    from telegram.error import RetryAfter, NetworkError, TimedOut
+    from telegram.error import NetworkError, RetryAfter, TimedOut
     try:
         await app.bot.send_message(chat_id, text, **kwargs)
     except RetryAfter as e:
@@ -1607,7 +1629,7 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ps = "+" if p >= 0 else ""
             lines.append(
                 f"*#{slot}*  `{s['strategy']}`  `{ps}{p:.8f}`  ({s['bets']} bets)")
-        lines.append(f"\nUse `/status <slot>` for detail.")
+        lines.append("\nUse `/status <slot>` for detail.")
         await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
         return
 
@@ -2123,7 +2145,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # All-time totals
     lines.append(format_all_time(totals))
-    lines.append(f"\n_View session detail:_ /session <id>")
+    lines.append("\n_View session detail:_ /session <id>")
 
     text = "\n".join(lines)
     # Telegram limit is 4096 chars: split if needed
