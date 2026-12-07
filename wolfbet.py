@@ -97,6 +97,7 @@ from core.session_rules import (
     parse_flag,
     parse_multiple,
     parse_strategy_key,
+    payout_errors,
 )
 from core.strategy import (
     RULE_ACTIONS,
@@ -1156,7 +1157,7 @@ _BASE_STATE_PATH, _BASE_PID_PATH = STATE_PATH, PID_PATH  # v2.35.0: lane 1 paths
 RUN_PATH     = os.environ.get("WOLFBET_RUN_PATH",     os.path.expanduser("~/.wolfbet_run.json"))
 PRESET_PATH  = os.environ.get("WOLFBET_PRESET_PATH",  os.path.expanduser("~/.wolfbet_presets.json"))
 LOG_DIR      = os.environ.get("WOLFBET_LOG_DIR",      os.path.expanduser("~/.wolfbet_logs"))
-VERSION      = "2.69.0"
+VERSION      = "2.70.0"
 APP_ENV      = os.environ.get("APP_ENV", "production")
 
 # ── Daily rotating logger ──
@@ -2968,7 +2969,8 @@ def _session_rule_errors() -> list:
     """Reasons the configured session rules cannot work (empty when usable or all off)."""
     cfg = {key: getattr(state, key) for key in _SESSION_RULE_KEYS}
     for key in ("base_bet", "loss_mult", "win_mult", "max_profit", "max_loss",
-                "stop_on_balance", "recurring", "strategy_key", "basebet_pct"):
+                "stop_on_balance", "recurring", "strategy_key", "basebet_pct",
+                "game", "multiplier"):
         cfg[key] = getattr(state, key)
     return config_errors(cfg)
 
@@ -8533,23 +8535,25 @@ def _config_set_plan(pairs: list) -> dict:
 
 _GROWTH_KEYS = ("strategy_key", "base_bet", "loss_mult", "basebet_pct",
                 "hybrid_recover_at", "hybrid_recover_strategy", "hybrid_recover_bet")
+_PLACE_KEYS = _GROWTH_KEYS + ("game", "multiplier")
 
 
 def _growth_views(raw: dict) -> dict:
-    """{place: the values deciding whether its bet can grow}: Base, presets, enabled lanes."""
-    views = {"Base": {k: raw.get(k) for k in _GROWTH_KEYS}}
+    """{place: the values its save checks look at}: Base, presets, enabled lanes."""
+    views = {"Base": {k: raw.get(k) for k in _PLACE_KEYS}}
     for name, values in _preset_block(raw).items():
         merged = {**raw, **values}
-        views[f"Preset {name}"] = {k: merged.get(k) for k in _GROWTH_KEYS}
+        views[f"Preset {name}"] = {k: merged.get(k) for k in _PLACE_KEYS}
     for lane, entry in _lane_registry(raw).items():
         if entry["enabled"]:
             merged = _lane_config(raw, lane)
-            views[f"Lane {lane}"] = {k: merged.get(k) for k in _GROWTH_KEYS}
+            views[f"Lane {lane}"] = {k: merged.get(k) for k in _PLACE_KEYS}
     return views
 
 
 def _refuse_no_growth(before: dict, after: dict) -> None:
-    """Refuse a change that leaves a Martingale it touches unable to grow.
+    """Refuse a change that leaves a Martingale it touches unable to grow, or a Limbo payout
+    WolfBet would refuse.
 
     Places the change leaves alone are left to the start check, so one lane that is already
     wrong never blocks fixing another. A lane that only repeats Base is reported once, as Base.
@@ -8558,11 +8562,12 @@ def _refuse_no_growth(before: dict, after: dict) -> None:
     views = _growth_views(after)
     problems, base_refused = [], False
     for place, view in views.items():
-        if old.get(place) == view or (view.get("basebet_pct") or 0) > 0:
+        if old.get(place) == view:
             continue
         if base_refused and view == views["Base"]:
             continue
-        errors = growth_errors(view)
+        sized = (view.get("basebet_pct") or 0) > 0
+        errors = ([] if sized else growth_errors(view)) + payout_errors(view)
         base_refused = base_refused or (place == "Base" and bool(errors))
         problems += [f"{place}: {p}" for p in errors]
     if problems:

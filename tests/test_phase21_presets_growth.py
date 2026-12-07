@@ -20,7 +20,12 @@ if _WOLFBET_DIR not in sys.path:
 os.environ.setdefault("APP_ENV", "testing")
 
 import wolfbet as wb
-from core.session_rules import config_errors, growth_errors, min_growing_base
+from core.session_rules import (
+    config_errors,
+    growth_errors,
+    min_growing_base,
+    payout_errors,
+)
 
 STUCK = ("Martingale can't grow: 0.00000001 × 1.26 rounds back to 0.00000001. "
          "Use a base bet of at least 0.00000002, or a larger loss mult.")
@@ -336,3 +341,71 @@ def test_the_wizard_preset_is_the_same_preset_lanes_use(monkeypatch, tmp_path):
     assert "proxy" not in _saved(path)["presets"]["dice-2gale"]
     with pytest.raises(ValueError, match="preset name"):
         wb.save_preset("bad name")
+
+
+# ── Limbo payout decimals ─────────────────────────────────
+LIMBO = {**BASE, "game": "limbo-auto", "multiplier": 1.24, "base_bet": 0.00000007}
+SCALE = "Limbo takes a payout with at most 2 decimals: use 1.23 or 1.24."
+
+
+@pytest.mark.parametrize("game", ["limbo", "limbo-auto"])
+def test_a_limbo_payout_with_more_than_two_decimals_is_an_error(game):
+    assert payout_errors({"game": game, "multiplier": 1.2346}) == [SCALE]
+
+
+@pytest.mark.parametrize("cfg", [{"game": "limbo-auto", "multiplier": 1.23},
+                                 {"game": "limbo", "multiplier": 2},
+                                 {"game": "dice-auto", "multiplier": 1.2346}])
+def test_two_decimals_on_limbo_and_any_payout_on_dice_are_fine(cfg):
+    assert payout_errors(cfg) == []
+
+
+def test_saving_a_limbo_base_payout_with_four_decimals_is_refused(monkeypatch, tmp_path, capsys):
+    path = _config(monkeypatch, tmp_path, dict(LIMBO))
+    _refused(["multiplier=1.2346"])
+    assert f"Base: {SCALE}" in _out(capsys)
+    assert json.load(open(path))["multiplier"] == 1.24
+
+
+def test_saving_a_limbo_lane_payout_with_four_decimals_names_the_lane(monkeypatch, tmp_path,
+                                                                      capsys):
+    path = _config(monkeypatch, tmp_path,
+                   {**BASE, "lanes": _lanes({12: {"game": "limbo-auto", "multiplier": 1.24}})})
+    _refused(["lane12.multiplier=1.2346"])
+    assert f"Lane 12: {SCALE}" in _out(capsys)
+    assert json.load(open(path))["lanes"]["items"]["12"]["overrides"]["multiplier"] == 1.24
+
+
+def test_moving_a_lane_with_four_decimals_onto_limbo_is_refused(monkeypatch, tmp_path, capsys):
+    _config(monkeypatch, tmp_path,
+            {**BASE, "lanes": _lanes({12: {"multiplier": 1.2346}})})
+    _refused(["lane12.game=limbo-auto"])
+    assert f"Lane 12: {SCALE}" in _out(capsys)
+
+
+def test_a_limbo_preset_payout_with_four_decimals_is_refused(monkeypatch, tmp_path, capsys):
+    _config(monkeypatch, tmp_path, {**BASE, "lanes": _lanes()})
+    _refused(["preset.limbo-1.game=limbo-auto", "preset.limbo-1.multiplier=1.2346"])
+    assert f"Preset limbo-1: {SCALE}" in _out(capsys)
+
+
+def test_a_dice_lane_keeps_its_four_decimal_payout(monkeypatch, tmp_path):
+    path = _config(monkeypatch, tmp_path, {**BASE, "lanes": _lanes()})
+    wb.cmd_config_set(["lane8.multiplier=1.2346"])
+    assert json.load(open(path))["lanes"]["items"]["8"]["overrides"]["multiplier"] == 1.2346
+
+
+def test_a_two_decimal_limbo_payout_is_saved(monkeypatch, tmp_path):
+    path = _config(monkeypatch, tmp_path,
+                   {**BASE, "lanes": _lanes({12: {"game": "limbo-auto", "multiplier": 1.2346}})})
+    wb.cmd_config_set(["lane12.multiplier=1.23"])
+    assert json.load(open(path))["lanes"]["items"]["12"]["overrides"]["multiplier"] == 1.23
+
+
+def test_a_saved_limbo_payout_with_four_decimals_refuses_to_start(monkeypatch, tmp_path, capsys):
+    _config(monkeypatch, tmp_path, {**LIMBO, "multiplier": 1.2346})
+    assert wb.load_config()
+    with pytest.raises(SystemExit) as e:
+        wb._exit_on_session_rule_errors(exit_code=0)
+    assert e.value.code == 0
+    assert SCALE in _out(capsys)
