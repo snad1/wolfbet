@@ -1,5 +1,14 @@
 # Changelog
 
+## TG v1.31.2 - the dashboard sign-in link comes from casino-shared (2026-12-07)
+
+- `/web` builds its link with `shared.tg.dashboard_link` (casino-shared 0.17.0), so all six bots send the same link. `tg/dashboard_link.py` and its fixture copy are deleted; the link and token tests moved to casino-shared. The reply and the env vars are unchanged.
+- The bot refuses to start with an older casino-shared and says "casino-shared 0.17.0 or newer is needed: run wolfctl update".
+
+**Tests**: `tests/test_phase11q_tg_dashboard_link.py` keeps the `/web` reply tests; the version pins are updated.
+
+`tg.VERSION` `1.31.1` -> `1.31.2`.
+
 ## v2.70.0 - a Limbo payout with more than 2 decimals is refused (2026-12-07)
 
 WolfBet's Limbo takes a payout with at most 2 decimals and answers anything finer with HTTP 422 "Payout scale is too high". A Limbo lane saved with multiplier 1.2346 therefore never started: it retried the auto-bet start every 30 seconds and showed "Starting auto-bet session..." with 0 bets. Dice sends the win chance, not the payout, so 4 decimals stay fine there.

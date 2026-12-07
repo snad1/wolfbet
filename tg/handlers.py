@@ -25,12 +25,13 @@ try:
         LANE_NAME_RULE, LaneCommands, LaneSite, default_key_label,
         lane_buttons as _lane_buttons, lane_name_ok as _lane_name_ok,
     )
+    from shared.tg import dashboard_link
 except ImportError:
-    raise SystemExit("casino-shared 0.13.0 or newer is needed: run wolfctl update")
+    raise SystemExit("casino-shared 0.17.0 or newer is needed: run wolfctl update")
 from core.validation import finite_float
 from core.diagnostics import percentile, benchmark_verdict
 
-from . import VERSION, dashboard_link
+from . import VERSION
 from .config import APP_ENV, CONFIG_KEYS, DATA_DIR, TIERS, get_user_tier, logger
 from .database import (
     user_db_path, load_user_config, save_user_config,
