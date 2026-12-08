@@ -178,7 +178,7 @@ def test_schema_defaults_and_lanes(env, capsys):
     assert keys["strategy_key"]["aliases"] == ["strategy"]
     assert doc["lanes"] == {"count": {"min": 1, "max": wb.LANES_MAX_DEFAULT},
                             "split": {"choices": list(wb.LANE_SPLIT_MODES)},
-                            "override_lanes": {"min": 2, "max": wb.LANE_ID_MAX},
+                            "override_lanes": {"min": 1, "max": wb.LANE_ID_MAX},
                             "unset_values": ["default", "unset", "inherit"],
                             "presets": {"name_pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"}}
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.71.0 - lane 1 takes its own values (2026-12-08)
+
+- Lane 1 takes its own values, like every other lane: `--config-set lane1.KEY=VALUE` sets one, `lane1.KEY=default` drops it. Lane 1 runs Base, then its preset, then its own values. Base itself is unchanged.
+- `--config-schema` reports `lanes.override_lanes.min` 1, so the dashboard shows a Lane 1 tab.
+- Adding a lane as a copy of lane 1 copies lane 1's own values too.
+- Needs casino-shared 0.19.0 (it reads lane 1's values). No live lane has lane 1 values today, so nothing changes until one is set.
+- **Rollback:** revert this commit and casino-shared 0.19.0. Lane 1 values saved in the meantime are then ignored again.
+
+**Tests**: lane 1's own value beats its preset, shows in config-show, is copied by lane add and drops back to the preset on `default`; `lane0` is refused; schema min 1.
+
 ## TG v1.31.2 - the dashboard sign-in link comes from casino-shared (2026-12-07)
 
 - `/web` builds its link with `shared.tg.dashboard_link` (casino-shared 0.17.0), so all six bots send the same link. `tg/dashboard_link.py` and its fixture copy are deleted; the link and token tests moved to casino-shared. The reply and the env vars are unchanged.
