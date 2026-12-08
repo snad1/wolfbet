@@ -1157,7 +1157,7 @@ _BASE_STATE_PATH, _BASE_PID_PATH = STATE_PATH, PID_PATH  # v2.35.0: lane 1 paths
 RUN_PATH     = os.environ.get("WOLFBET_RUN_PATH",     os.path.expanduser("~/.wolfbet_run.json"))
 PRESET_PATH  = os.environ.get("WOLFBET_PRESET_PATH",  os.path.expanduser("~/.wolfbet_presets.json"))
 LOG_DIR      = os.environ.get("WOLFBET_LOG_DIR",      os.path.expanduser("~/.wolfbet_logs"))
-VERSION      = "2.70.0"
+VERSION      = "2.71.0"
 APP_ENV      = os.environ.get("APP_ENV", "production")
 
 # ── Daily rotating logger ──
@@ -8040,7 +8040,7 @@ def _config_schema_data() -> dict:
     return {"keys": keys,
             "lanes": {"count": {"min": 1, "max": _lanes_max(_read_config_raw())},
                       "split": {"choices": list(LANE_SPLIT_MODES)},
-                      "override_lanes": {"min": 2, "max": LANE_ID_MAX},
+                      "override_lanes": {"min": 1, "max": LANE_ID_MAX},
                       "unset_values": list(_LANE_UNSET_VALUES),
                       "presets": {"name_pattern": _PRESET_NAME_RE.pattern}}}
 
@@ -8333,7 +8333,7 @@ def _signal_share_change(before: dict, after: dict) -> None:
 
 
 def cmd_lane_add(name: str, src=None) -> None:
-    """Add one enabled lane named `name`, copying lane `src`'s overrides (lane 1: none)."""
+    """Add one enabled lane named `name`, copying lane `src`'s overrides."""
     src = 1 if src is None else int(src)
     name = (name or "").strip()
     try:
@@ -8357,7 +8357,7 @@ def cmd_lane_add(name: str, src=None) -> None:
     except _CliError as e:
         _cli_fail(e, False)
         return
-    overrides = dict(reg[src]["overrides"]) if src > 1 else {}
+    overrides = dict(reg[src]["overrides"])
     reg[lane] = {"name": name, "enabled": True, "overrides": overrides}
     _save_lane_registry(raw, reg, lane + 1)
     copied = f" with lane {src}'s overrides" if overrides else ""

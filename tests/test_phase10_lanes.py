@@ -25,7 +25,7 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-import wolfbet as wb  # noqa: E402
+import wolfbet as wb
 
 _LANE_ATTRS = ("lane", "lanes_count", "split_lanes", "key_lanes", "key_ref", "proxy_ref", "lane_share", "lane_run_profit", "profit",
                "current_bet", "current_balance", "base_bet", "max_wins",
@@ -151,7 +151,7 @@ def test_split_lane_pairs():
     assert per_lane == {2: ["base_bet=0.001"], 3: ["maxwins=1"]}
 
 
-@pytest.mark.parametrize("pairs", [["lanes=0"], ["lanes=100"], ["lanes=x"], ["lane1.base_bet=1"],
+@pytest.mark.parametrize("pairs", [["lanes=0"], ["lanes=100"], ["lanes=x"], ["lane0.base_bet=1"],
                                    ["lane100.base_bet=1"], ["lane_split=half"],
                                    ["lane2.lane_split=bet"], ["lanes_max=0"], ["lanes_max=100"]])
 def test_split_lane_pairs_rejects(pairs):
@@ -207,7 +207,7 @@ def test_registry_counts_enabled_lanes_and_keeps_disabled_overrides():
         "2": {"name": "friend-A", "enabled": True, "overrides": {"max_wins": 2}},
         "4": {"name": "spare", "enabled": False, "overrides": {"base_bet": 0.0004}}}}}
     assert wb._lanes_count(data) == 2
-    assert wb._lane_overrides(data, 1) == {}             # lane 1 runs the base config
+    assert wb._lane_overrides(data, 1) == {"max_wins": 9}
     assert wb._lane_overrides(data, 4) == {"base_bet": 0.0004}
     assert wb._lane_name(data, 2) == "friend-A"
     assert wb._lane_name(data, 7) == "Lane 7"

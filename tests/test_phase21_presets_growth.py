@@ -241,6 +241,21 @@ def test_a_lane_tweak_wins_over_its_preset(monkeypatch, tmp_path):
     assert wb._lane_config(_saved(path), 12)["game"] == "limbo-auto"
 
 
+def test_lane_one_takes_its_own_values_on_top_of_its_preset(monkeypatch, tmp_path):
+    path = _config(monkeypatch, tmp_path, {**BASE, "lanes": _lanes(),
+                                           "presets": {"dice-2gale": {"base_bet": 2e-8}}})
+    wb.cmd_config_set(["lane1.preset=dice-2gale", "lane1.base_bet=0.00000258"])
+    raw = _saved(path)
+    assert wb._lane_config(raw, 1)["base_bet"] == 2.58e-6
+    assert raw["base_bet"] == 7e-8                                     # Base untouched
+    assert wb._config_show_data()["lane_overrides"]["1"] == {"base_bet": 2.58e-6}
+    wb.cmd_lane_add("copy-of-1")
+    copy = next(e for e in _saved(path)["lanes"]["items"].values() if e["name"] == "copy-of-1")
+    assert copy["overrides"] == {"base_bet": 2.58e-6}
+    wb.cmd_config_set(["lane1.base_bet=default"])
+    assert wb._lane_config(_saved(path), 1)["base_bet"] == 2e-8
+
+
 def test_picking_a_preset_that_does_not_exist_is_refused(monkeypatch, tmp_path, capsys):
     _config(monkeypatch, tmp_path, {**BASE, "lanes": _lanes()})
     _refused(["lane12.preset=nope"])
