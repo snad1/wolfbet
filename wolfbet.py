@@ -23,6 +23,8 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from importlib import import_module
+from importlib.util import find_spec
 from logging.handlers import TimedRotatingFileHandler
 
 try:
@@ -30,19 +32,7 @@ try:
 except ImportError:
     pass  # fallback: input() still works, just no line editing
 
-try:
-    import requests
-    from rich import box
-    from rich.align import Align
-    from rich.console import Console, Group
-    from rich.layout import Layout
-    from rich.markup import escape
-    from rich.panel import Panel
-    from rich.prompt import Confirm, Prompt
-    from rich.rule import Rule
-    from rich.table import Table
-    from rich.text import Text
-except ImportError:
+if find_spec("requests") is None or find_spec("rich") is None:
     print("Missing dependencies. Run:  pip install requests rich")
     sys.exit(1)
 
@@ -197,10 +187,26 @@ try:
     from shared.core.lanes import (
         split_registry_pairs as _split_lane_pairs,
     )
+    from shared.core.lazy import LazyGlobal
     from shared.core.vault import check_secret, vault_info, vault_secret
 except ImportError:
-    print("casino-shared 0.16.0 or newer is needed: run wolfctl update", file=sys.stderr)
+    print("casino-shared 0.20.0 or newer is needed: run wolfctl update", file=sys.stderr)
     sys.exit(1)
+
+# Loaded on first use: a short read such as --status --json never needs them.
+requests = LazyGlobal(globals(), "requests", lambda: import_module("requests"))
+box = LazyGlobal(globals(), "box", lambda: import_module("rich.box"))
+Align = LazyGlobal(globals(), "Align", lambda: import_module("rich.align").Align)
+Console = LazyGlobal(globals(), "Console", lambda: import_module("rich.console").Console)
+Group = LazyGlobal(globals(), "Group", lambda: import_module("rich.console").Group)
+Layout = LazyGlobal(globals(), "Layout", lambda: import_module("rich.layout").Layout)
+escape = LazyGlobal(globals(), "escape", lambda: import_module("rich.markup").escape)
+Panel = LazyGlobal(globals(), "Panel", lambda: import_module("rich.panel").Panel)
+Confirm = LazyGlobal(globals(), "Confirm", lambda: import_module("rich.prompt").Confirm)
+Prompt = LazyGlobal(globals(), "Prompt", lambda: import_module("rich.prompt").Prompt)
+Rule = LazyGlobal(globals(), "Rule", lambda: import_module("rich.rule").Rule)
+Table = LazyGlobal(globals(), "Table", lambda: import_module("rich.table").Table)
+Text = LazyGlobal(globals(), "Text", lambda: import_module("rich.text").Text)
 
 # ══════════════════════════════════════════════════════════
 #  CONSTANTS (configurable via environment variables)
@@ -1157,7 +1163,7 @@ _BASE_STATE_PATH, _BASE_PID_PATH = STATE_PATH, PID_PATH  # v2.35.0: lane 1 paths
 RUN_PATH     = os.environ.get("WOLFBET_RUN_PATH",     os.path.expanduser("~/.wolfbet_run.json"))
 PRESET_PATH  = os.environ.get("WOLFBET_PRESET_PATH",  os.path.expanduser("~/.wolfbet_presets.json"))
 LOG_DIR      = os.environ.get("WOLFBET_LOG_DIR",      os.path.expanduser("~/.wolfbet_logs"))
-VERSION      = "2.71.0"
+VERSION      = "2.71.1"
 APP_ENV      = os.environ.get("APP_ENV", "production")
 
 # ── Daily rotating logger ──
@@ -2256,7 +2262,16 @@ class BotState:
 
 
 state   = BotState()
-console = Console()
+console = LazyGlobal(globals(), "console", lambda: Console())
+
+
+def _console_to_stderr() -> None:
+    """Send Rich output to stderr, so stdout carries only the JSON document."""
+    global console
+    if isinstance(console, LazyGlobal):
+        console = LazyGlobal(globals(), "console", lambda: Console(file=sys.stderr))
+    else:
+        console.file = sys.stderr
 
 # ══════════════════════════════════════════════════════════
 #  v2.26.0: Shared HTTP session (proxy-aware)
@@ -2264,8 +2279,14 @@ console = Console()
 # All wolfbet.com API calls go through _http_session so proxy config lives in
 # ONE place. Mirrors tg/engine.py:_recreate_http (httpx.AsyncClient(proxy=...))
 # but stays on `requests` for CLI's synchronous / threaded model.
-_http_session = requests.Session()
-_http_session.headers.update({"User-Agent": f"wolfbet-cli/{VERSION}"})
+def _new_http_session():
+    session = requests.Session()
+    session.headers.update({"User-Agent": f"wolfbet-cli/{VERSION}"})
+    _apply_proxy_to_session(session)
+    return session
+
+
+_http_session = LazyGlobal(globals(), "_http_session", _new_http_session)
 
 
 # _validate_proxy / _mask_proxy: extracted to core.net_helpers in v2.28.0.
@@ -2275,12 +2296,19 @@ _validate_proxy = validate_proxy
 _mask_proxy     = mask_proxy
 
 
-def _apply_proxy_to_session() -> None:
-    """Update _http_session.proxies from state.proxy: single point of change."""
+def _apply_proxy_to_session(session=None) -> None:
+    """Update the HTTP session's proxies from state.proxy: single point of change.
+
+    A session not built yet is skipped: it applies the proxy itself when first used.
+    """
+    if session is None:
+        if isinstance(_http_session, LazyGlobal):
+            return
+        session = _http_session
     if state.proxy:
-        _http_session.proxies = {"http": state.proxy, "https": state.proxy}
+        session.proxies = {"http": state.proxy, "https": state.proxy}
     else:
-        _http_session.proxies = {}
+        session.proxies = {}
 
 # ══════════════════════════════════════════════════════════
 #  API HELPERS
@@ -7879,7 +7907,6 @@ def _config_show_data() -> dict:
 
 def cmd_config_show(as_json: bool = False):
     """Render the current saved config as a Rich table, or as JSON. No wizard, no side effects."""
-    from rich.table import Table  # local import: avoids top-level cost when unused
     try:
         data = _config_show_data()
     except _CliError as e:
@@ -10269,7 +10296,7 @@ def main():
                 "--" + c.replace("_", "-") for c in _JSON_COMMANDS)
                 + ", --config-schema and --config-set --dry-run\n")
             sys.exit(2)
-        console.file = sys.stderr   # stdout carries only the JSON document
+        _console_to_stderr()
 
     # v2.35.0: lane identity first: every command below (status, monitor,
     # stop, the daemon itself) then reads/writes this lane's state + pid files.
