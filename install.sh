@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────
-#  WolfBet AutoBot — Server Installer v3.1
+#  WolfBet AutoBot: Server Installer v3.1
 #  Sets up: CLI bot + Telegram bot, venv, systemd, wolfctl
 # ─────────────────────────────────────────────────────────
 set -euo pipefail
@@ -14,20 +14,20 @@ ENV_FILE="$INSTALL_DIR/.env"
 
 echo ""
 echo "╔══════════════════════════════════════════════════╗"
-echo "║   WolfBet AutoBot — Server Installer v3.1         ║"
+echo "║   WolfBet AutoBot: Server Installer v3.1          ║"
 echo "║   CLI Bot + Telegram Bot                          ║"
 echo "╚══════════════════════════════════════════════════╝"
 echo ""
 
 # ── 1. System dependencies ─────────────────────────────
-echo "[1/7] Installing system packages…"
+echo "[1/7] Installing system packages..."
 sudo apt-get update -qq
 sudo apt-get install -y -qq \
     python3 python3-pip python3-venv python3-dev \
     sqlite3 tmux curl
 
 # ── 2. Bot directory ───────────────────────────────────
-echo "[2/7] Setting up bot directory…"
+echo "[2/7] Setting up bot directory..."
 mkdir -p "$INSTALL_DIR"
 cp wolfbet.py       "$INSTALL_DIR/"
 cp requirements.txt "$INSTALL_DIR/"
@@ -60,7 +60,7 @@ else
 fi
 
 # ── 3. Environment file ───────────────────────────────
-echo "[3/7] Setting up environment…"
+echo "[3/7] Setting up environment..."
 if [ ! -f "$ENV_FILE" ]; then
     if [ -f ".env" ]; then
         cp .env "$ENV_FILE"
@@ -71,7 +71,7 @@ if [ ! -f "$ENV_FILE" ]; then
         echo "   ⚠ EDIT THIS FILE: nano $ENV_FILE"
     else
         cat > "$ENV_FILE" << 'ENVEOF'
-# WolfBet AutoBot — Environment
+# WolfBet AutoBot: Environment
 # Get your Telegram bot token from @BotFather
 WOLFBET_TG_TOKEN=
 WOLFBET_TG_DATA=~/.wolfbot_tg
@@ -84,26 +84,26 @@ else
 fi
 
 # ── 4. Python virtual environment ─────────────────────
-echo "[4/7] Creating Python virtual environment…"
+echo "[4/7] Creating Python virtual environment..."
 python3 -m venv "$INSTALL_DIR/venv"
 "$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade pip
 "$INSTALL_DIR/venv/bin/pip" install --quiet -r "$INSTALL_DIR/requirements.txt"
 
 # ── 5. Systemd services ───────────────────────────────
-echo "[5/7] Setting up systemd services…"
+echo "[5/7] Setting up systemd services..."
 mkdir -p "$SYSTEMD_DIR"
 
 # CLI bot service
 cat > "$SYSTEMD_DIR/${SERVICE_NAME}.service" << SERVICEEOF
 [Unit]
-Description=WolfBet AutoBot — Dice Auto-Betting Engine (CLI)
+Description=WolfBet AutoBot: Dice Auto-Betting Engine (CLI)
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-# v2.30.5 — daemon starts with elevated scheduling priority so shared-tenancy
+# v2.30.5: daemon starts with elevated scheduling priority so shared-tenancy
 # CPU jitter has less effect on per-bet cycle time. Was applied manually via
 # `renice`/`ionice` after every restart; now persisted in the unit itself so
 # `wolfctl restart` and `wolfctl update` don't lose the priority.
@@ -128,10 +128,10 @@ EnvironmentFile=-${ENV_FILE}
 WantedBy=default.target
 SERVICEEOF
 
-# v2.35.0 — parallel lanes 2..N (`wolfctl lanes N`): same unit + --lane %i
+# v2.35.0: parallel lanes 2..N (`wolfctl lanes N`): same unit + --lane %i
 cat > "$SYSTEMD_DIR/${SERVICE_NAME}-lane@.service" << LANESERVICEEOF
 [Unit]
-Description=WolfBet AutoBot — parallel lane %i (CLI)
+Description=WolfBet AutoBot: parallel lane %i (CLI)
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
@@ -162,7 +162,7 @@ LANESERVICEEOF
 # Telegram bot service
 cat > "$SYSTEMD_DIR/${TG_SERVICE_NAME}.service" << TGSERVICEEOF
 [Unit]
-Description=WolfBet AutoBot — Telegram Bot
+Description=WolfBet AutoBot: Telegram Bot
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
@@ -187,20 +187,21 @@ EnvironmentFile=${ENV_FILE}
 WantedBy=default.target
 TGSERVICEEOF
 
-# Watchdog: restart TG bot if heartbeat file is stale (catches stuck-but-alive)
+# Watchdog: restart a running TG bot whose heartbeat is stale (catches stuck-but-alive);
+# a stopped TG bot is left alone.
 cat > "$SYSTEMD_DIR/${TG_SERVICE_NAME}-watchdog.service" << WDSERVICEEOF
 [Unit]
-Description=WolfBet Telegram Bot — Stall Watchdog
+Description=WolfBet Telegram Bot: Stall Watchdog
 After=${TG_SERVICE_NAME}.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash -c 'f=/tmp/${TG_SERVICE_NAME}.heartbeat; if [ ! -f "\$f" ] || [ \$(( \$(date +%%s) - \$(stat -c %%Y "\$f") )) -gt 180 ]; then echo "Heartbeat stale, restarting ${TG_SERVICE_NAME}"; systemctl --user restart ${TG_SERVICE_NAME}.service; fi'
+ExecStart=/bin/bash -c 'systemctl --user is-active --quiet ${TG_SERVICE_NAME}.service || exit 0; f=/tmp/${TG_SERVICE_NAME}.heartbeat; if [ ! -f "\$f" ] || [ \$(( \$(date +%%s) - \$(stat -c %%Y "\$f") )) -gt 180 ]; then echo "Heartbeat stale, restarting ${TG_SERVICE_NAME}"; systemctl --user restart ${TG_SERVICE_NAME}.service; fi'
 WDSERVICEEOF
 
 cat > "$SYSTEMD_DIR/${TG_SERVICE_NAME}-watchdog.timer" << WDTIMEREOF
 [Unit]
-Description=WolfBet Telegram Bot — Stall Watchdog Timer (every 2 min)
+Description=WolfBet Telegram Bot: Stall Watchdog Timer (every 2 min)
 
 [Timer]
 OnBootSec=3min
@@ -224,7 +225,7 @@ echo "     ${TG_SERVICE_NAME}.service           (Telegram bot)"
 echo "     ${TG_SERVICE_NAME}-watchdog.timer    (stall watchdog, fires every 2 min)"
 
 # ── 6. Management CLI ─────────────────────────────────
-echo "[6/7] Creating wolfctl management command…"
+echo "[6/7] Creating wolfctl management command..."
 mkdir -p "$HOME/.local/bin"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -237,7 +238,7 @@ install -m 0755 "$SCRIPT_DIR/wolfctl" "$WOLFCTL"
 echo "[6/7] Installed wolfctl to $WOLFCTL"
 
 # ── 7. Quick-run scripts ──────────────────────────────
-echo "[7/7] Creating helper scripts…"
+echo "[7/7] Creating helper scripts..."
 
 cat > "$INSTALL_DIR/run.sh" << 'EOF'
 #!/usr/bin/env bash
