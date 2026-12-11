@@ -27,7 +27,7 @@ from tg import handlers as tg_handlers
 
 # ── VERSION ──────────────────────────────────────────────
 def test_wolfbet_version():
-    assert wb.VERSION == "2.71.1"
+    assert wb.VERSION == "2.71.2"
 
 
 def test_tg_version():

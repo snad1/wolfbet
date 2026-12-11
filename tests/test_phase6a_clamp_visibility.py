@@ -30,7 +30,7 @@ import wolfbet as wb
 
 # ── VERSION ──────────────────────────────────────────────
 def test_version_bumped():
-    assert wb.VERSION == "2.71.1"
+    assert wb.VERSION == "2.71.2"
 
 
 # ── recurring_delay accepts values previously clamped ────
