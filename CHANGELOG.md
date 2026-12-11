@@ -1,5 +1,12 @@
 # Changelog
 
+## core/events.py - event sends wait out a slow Redis (2026-12-11)
+
+- The Redis connect timeout goes from 0.1 s to 1 s and the reply timeout from 1 s to 5 s, matching casino-shared 0.21.1. A busy host no longer turns a slow Redis reply into `events: send failed (TimeoutError)` and a dropped batch. Only the sender thread waits; bets are unchanged.
+- **Rollback:** revert this commit.
+
+**Tests**: `tests/test_phase11b_events.py`: the client is built with the new timeouts.
+
 ## v2.71.1 - dashboard reads start faster (2026-12-09)
 
 - requests, rich now load on first use, not at start. A read the dashboard makes (`--lane-ids`, `--status --json`, `--config-show --json`) never loads them, so it costs about 33 ms of CPU locally instead of 77 ms. Output and exit codes are unchanged.

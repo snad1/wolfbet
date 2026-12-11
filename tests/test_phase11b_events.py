@@ -22,7 +22,7 @@ if _WOLFBET_DIR not in sys.path:
 
 os.environ.setdefault("APP_ENV", "testing")
 
-from core.events import BET_FIELDS, EventPublisher  # noqa: E402
+from core.events import BET_FIELDS, EventPublisher
 
 _FIXTURES = os.path.join(_HERE, "fixtures", "events_v1")
 _BET = (168, 0.00000002, 2.0, "over", 49.5, 75.31, "win", 0.00000002,
@@ -259,7 +259,7 @@ def test_connect_gives_up_fast_but_a_late_reply_is_still_awaited(monkeypatch):
         assert pub.start()
     finally:
         pub.stop()
-    assert seen == {"socket_connect_timeout": 0.1, "socket_timeout": 1.0}
+    assert seen == {"socket_connect_timeout": 1.0, "socket_timeout": 5.0}
 
 
 def test_redis_is_not_imported_unless_started():
