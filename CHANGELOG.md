@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.71.2 - a bet WolfBet keeps refusing stops the lane with the reason (2026-12-11)
+
+A bet WolfBet answers but refuses (an `error` in an HTTP 200 reply, or an HTTP 400/422 outside auto-bet) used to be retried with a growing pause, forever. The lane looked like it was running but placed nothing.
+
+- After 5 refusals in a row the lane stops, in the serial loop and the pipeline alike. Its status, and the reason on the dashboard lane card, reads like "WolfBet refused the bet (0.00010000 USDT): Amount is too small". The process exits 0, so the unit does not restart it into the same refusal.
+- A bet that lands resets the count. Timeouts, 429s, insufficient balance and the auto-bet seed and session replies keep their own handling.
+- The log line for a refused bet names the amount and currency.
+- **Rollback:** revert this commit.
+
 ## core/events.py - event sends wait out a slow Redis (2026-12-11)
 
 - The Redis connect timeout goes from 0.1 s to 1 s and the reply timeout from 1 s to 5 s, matching casino-shared 0.21.1. A busy host no longer turns a slow Redis reply into `events: send failed (TimeoutError)` and a dropped batch. Only the sender thread waits; bets are unchanged.
